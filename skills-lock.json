@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "skills": {
+    "add-unit": {
+      "source": "NakePranob/keel",
+      "commit": "7dec12ab09a7a4532d629091ab53c7e0ec8ec219",
+      "sourceType": "github",
+      "skillPath": "skills/add-unit/SKILL.md",
+      "computedHash": "82c234eac6f624c6551ca77176c00f2944829b806f0ac7de5afb374b209cf1fb"
+    },
+    "audit": {
+      "source": "NakePranob/keel",
+      "commit": "7dec12ab09a7a4532d629091ab53c7e0ec8ec219",
+      "sourceType": "github",
+      "skillPath": "skills/audit/SKILL.md",
+      "computedHash": "28e578155f8608259ab0fcf294a64d72831b116c7388d6d11a4ba60ea6413798"
+    },
+    "change-unit": {
+      "source": "NakePranob/keel",
+      "commit": "7dec12ab09a7a4532d629091ab53c7e0ec8ec219",
+      "sourceType": "github",
+      "skillPath": "skills/change-unit/SKILL.md",
+      "computedHash": "f32192b9c75123097ee4af58aab920ce593e7c2cb3fb6530fc79d9486681c75f"
+    },
+    "conventions": {
+      "source": "NakePranob/keel",
+      "commit": "7dec12ab09a7a4532d629091ab53c7e0ec8ec219",
+      "sourceType": "github",
+      "skillPath": "skills/conventions/SKILL.md",
+      "computedHash": "9c2bef88be2081e63459b2d56e0698fd1a04ca0ddc482d6dcceab2f3275d2ce1"
+    },
+    "refactor": {
+      "source": "NakePranob/keel",
+      "commit": "7dec12ab09a7a4532d629091ab53c7e0ec8ec219",
+      "sourceType": "github",
+      "skillPath": "skills/refactor/SKILL.md",
+      "computedHash": "02167d8a2c831a551c7531c45d4996e44ac18357ab5446041b8312701e7ee3f9"
+    }
+  }
+}

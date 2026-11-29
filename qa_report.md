@@ -109,6 +109,20 @@
 
 ---
 
+## 8.9 Module P — Part 1 UX Upgrade (2026-11-29)
+
+| # | Check | Expected | Result | File ที่ตรวจสอบ | หมายเหตุ |
+|---|-------|----------|--------|-----------------|----------|
+| TC-13.1 | `analysis_results` select safety | ทุก read ใช้ `.select('*')`; mapper รองรับ schema ต่าง 환경 | **[FIXED & PASS]** | `app/main/page.tsx`, `lib/profiles.ts`, `app/analytics/page.tsx`, `app/jobs/page.tsx`, `app/api/analyze/route.ts`, `app/api/jobs/route.ts`, `lib/analysisRows.ts` | ไม่มี explicit column list ที่อ้าง `radar_scores`; `saveAnalysisReal` degrade payload 3 ระดับ |
+| TC-13.2 | Navbar order | 5 ลิงก์เรียง `หน้าแรก` → `วิเคราะห์พอร์ต` → `จับคู่งาน` → `เรซูเม่` → `วิเคราะห์อาชีพ` | **[PASS]** | `components/Navbar.tsx` | ใช้ทั้ง desktop และ mobile drawer |
+| TC-13.3 | Auth-aware landing | ล็อกอินแล้วซ่อน login/register CTA, แสดง workspace + latest analysis | **[PASS]** | `components/LandingPage.tsx`, `app/page.tsx` | Loading skeleton ระหว่างตรวจ session; error/empty state ของ latest analysis |
+| TC-13.4 | Inline analysis on `/main` | ผลล่าสุดบนสุด + trigger `วิเคราะห์ผลงานใหม่` เปิด/ซ่อน upload | **[PASS]** | `app/main/page.tsx` | History click อัปเดต inline view; PDF/history/gallery เดิมไม่เปลี่ยน |
+| TC-13.5 | Career-matched avatar | 7 บุคคลตามสายอาชีพแทน briefcase | **[PASS]** | `components/AnalysisResultView.tsx` | `resolveCareerPersona` + `CareerAvatar` (3D-style gradient SVG) |
+| TC-13.6 | 5th category + PDF badge | 4 หมวดเดิมคงชื่อ + `เอกสาร กยศ.` ลำดับ 5; PDF card มี badge/metadata | **[PASS]** | `lib/portfolio.ts`, `app/main/page.tsx` | Infer กฎ กยศ.; badge rose + ชื่อไฟล์ + วันที่ ทั้ง gallery และ modal |
+| TC-13.7 | Build & lint | `npx tsc --noEmit`, `npm run lint`, `npm run build` | **[PASS]** | ทั้งโปรเจกต์ | `tsc` exit 0; `lint` 0 errors (10 pre-existing warnings); `build` exit 0 (19 routes) |
+
+---
+
 ## 9. Critical Findings & Pending Actions
 
 ### ความผิดพลักพิงที่พบและแก้ไครแล้ว ✅

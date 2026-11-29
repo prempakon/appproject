@@ -4,7 +4,8 @@
 
 const MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-export async function downloadElementAsPdf(element: HTMLElement, filename: string): Promise<void> {
+/** Render an element into an A4 PDF blob (used by download + mobile share). */
+export async function renderElementAsPdfBlob(element: HTMLElement): Promise<Blob> {
   const prevMaxHeight = element.style.maxHeight;
   const prevOverflow = element.style.overflow;
   const hidden: { el: HTMLElement; prev: string }[] = [];
@@ -58,15 +59,7 @@ export async function downloadElementAsPdf(element: HTMLElement, filename: strin
       throw new Error(`ไฟล์ PDF ใหญ่เกิน 5 MB (${Math.round(pdfBytes.byteLength / 1024 / 1024)} MB) ลดเนื้อหาในเรซูเม่แล้วลองใหม่`);
     }
 
-    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    return new Blob([pdfBytes], { type: 'application/pdf' });
   } finally {
     hidden.forEach(({ el, prev }) => {
       el.style.display = prev;
@@ -74,4 +67,16 @@ export async function downloadElementAsPdf(element: HTMLElement, filename: strin
     element.style.maxHeight = prevMaxHeight;
     element.style.overflow = prevOverflow;
   }
+}
+
+export async function downloadElementAsPdf(element: HTMLElement, filename: string): Promise<void> {
+  const blob = await renderElementAsPdfBlob(element);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

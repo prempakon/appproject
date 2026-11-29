@@ -13,6 +13,7 @@ import {
   buildFallbackLinks,
   normalizeJobLevel,
   resolveJobKeywords,
+  sanitizeJobQuery,
   type FallbackLink,
   type JobLevel,
 } from '../lib/jobSearch';
@@ -95,8 +96,13 @@ export function JobRecommendationsSection({
   const runSearch = useCallback(
     async (forceRefresh: boolean, searchRole: string, searchKeywords: string[], searchLevel: JobLevel) => {
       const params = new URLSearchParams();
-      if (searchRole) params.set('role', searchRole);
-      if (searchKeywords.length > 0) params.set('keywords', searchKeywords.join(','));
+      const cleanRole = sanitizeJobQuery(searchRole, 4);
+      if (cleanRole) params.set('role', cleanRole);
+      const cleanKeywords = searchKeywords
+        .map((k) => sanitizeJobQuery(k, 4))
+        .filter((k, i, arr) => k.length > 0 && arr.findIndex((x) => x.toLowerCase() === k.toLowerCase()) === i)
+        .slice(0, 8);
+      if (cleanKeywords.length > 0) params.set('keywords', cleanKeywords.join(','));
       params.set('level', searchLevel);
       if (forceRefresh) params.set('forceRefresh', '1');
 
@@ -159,12 +165,26 @@ export function JobRecommendationsSection({
 
   const pickKeyword = (keyword: string) => {
     setActiveKeyword(keyword);
-    setOverride(null);
+    // The clicked pill becomes the primary role so /api/jobs actually queries
+    // it — the server prioritizes `role` over `keywords`.
     const reordered = [keyword, ...effectiveKeywords.filter((k) => k !== keyword)].slice(0, 8);
-    void runSearch(false, effectiveRole, reordered, level);
+    setOverride({ role: keyword, keywords: reordered });
+    void runSearch(false, keyword, reordered, level);
   };
 
-  const displayedKeywords = effectiveKeywords.slice(0, 8);
+  // Concise pill labels: strip long Thai course sentences / parentheticals.
+  const displayedKeywords = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const k of effectiveKeywords) {
+      const clean = sanitizeJobQuery(k, 4);
+      if (!clean || seen.has(clean.toLowerCase())) continue;
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [effectiveKeywords]);
   const showEmptyState = !hasAnalysis && !override;
 
   return (

@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "check": ["npm", "run", "check"],
+  "units": {
+    "kind": "route",
+    "at": "app/{name}",
+    "shared": ["components/", "lib/", "context/", "scripts/"],
+    "migrations": ["supabase/migrations/"],
+    "tests": ["tests/"]
+  },
+  "templates": [
+    {
+      "name": "web-route",
+      "dir": ".conventions/templates/web-route",
+      "placeholder": "sample-feature",
+      "sample": "app/sample-feature"
+    }
+  ],
+  "rules": [
+    {
+      "id": "known-places",
+      "statement": "Every source file lives in app/, components/, lib/, context/, tests/, scripts/, or approved root config files.",
+      "adr": "docs/adr/0001-layout-and-boundaries.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "helpers/zz_probe.ts", "content": "export const zzProbe = 1;\n" }
+      ],
+      "legal": [
+        { "path": "lib/zz_probe.ts", "content": "export const zzProbe = 1;\n" }
+      ]
+    },
+    {
+      "id": "unit-shape",
+      "statement": "A route unit under app/<route>/ does not contain arbitrary helper subfolders not in the template.",
+      "adr": "docs/adr/0001-layout-and-boundaries.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "app/main/zz_probe/helper.ts", "content": "export const zzProbe = 1;\n" }
+      ],
+      "legal": [
+        { "path": "app/main/zz_probe.ts", "content": "export const zzProbe = 1;\n" }
+      ],
+      "exceptions": [
+        { "path": "app/components/", "reason": "ADR-0001 legacy shared components folder", "expires": "2027-02-28" }
+      ]
+    },
+    {
+      "id": "layer-boundaries",
+      "statement": "lib/ may import only from lib/; components/ may not import from app/.",
+      "adr": "docs/adr/0001-layout-and-boundaries.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "lib/zz_probe.ts", "content": "import { Navbar } from '@/components/Navbar';\nexport const x = Navbar;\n" }
+      ],
+      "legal": [
+        { "path": "lib/zz_probe.ts", "content": "import { CAREER_OPTIONS } from '@/lib/careers';\nexport const x = CAREER_OPTIONS;\n" }
+      ],
+      "exceptions": [
+        { "path": "components/AnalysisResultView.tsx", "reason": "ADR-0001 imports RadarChart from legacy app/components/", "expires": "2027-02-28" }
+      ]
+    },
+    {
+      "id": "data-access-boundary",
+      "statement": "app/ routes call lib/ data-access modules instead of importing supabaseClient directly.",
+      "adr": "docs/adr/0001-layout-and-boundaries.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "app/sample-feature/zz_probe.ts", "content": "import { supabase } from '@/lib/supabaseClient';\nexport const x = supabase;\n" }
+      ],
+      "legal": [
+        { "path": "app/sample-feature/zz_probe.ts", "content": "import { CAREER_OPTIONS } from '@/lib/careers';\nexport const x = CAREER_OPTIONS;\n" }
+      ],
+      "exceptions": [
+        { "path": "app/analytics/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/auth/callback/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/gallery/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/jobs/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/main/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/profile/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/resume/view/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
+        { "path": "app/setup/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" }
+      ]
+    },
+    {
+      "id": "max-file-lines",
+      "statement": "Source files in app/, components/, lib/, and context/ must not exceed 400 lines.",
+      "adr": "docs/adr/0002-size-and-dead-code.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "lib/zz_probe.ts", "content": "// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n// probe\n" }
+      ],
+      "legal": [
+        { "path": "lib/zz_probe.ts", "content": "export const ok = true;\n" }
+      ],
+      "exceptions": [
+        { "path": "app/main/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/resume/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/gallery/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/jobs/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/admin/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/analytics/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/api/jobs/route.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/admin/jobs/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "components/PostLoginDashboard.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/resume/view/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/api/analyze/route.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/setup/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "components/LandingPage.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "components/AnalysisResultView.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "app/profile/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "lib/resume.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "components/JobRecommendationsSection.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
+        { "path": "lib/demoProfiles.ts", "reason": "ADR-0002 static demo dataset", "expires": "2027-02-28" },
+        { "path": "components/Navbar.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" }
+      ]
+    },
+    {
+      "id": "migrations-location",
+      "statement": "All new SQL schema and RLS changes go in supabase/migrations/YYYYMMDD_<slug>.sql.",
+      "adr": "docs/adr/0003-api-errors-and-auth.md",
+      "enforcer": {
+        "tool": "node --test",
+        "version": "22.20.0",
+        "docs": "https://nodejs.org/api/test.html",
+        "at": "tests/conventions.test.mjs"
+      },
+      "violation": [
+        { "path": "supabase/zz_probe.sql", "content": "select 1;\n" }
+      ],
+      "legal": [
+        { "path": "supabase/migrations/20261129_zz_probe.sql", "content": "select 1;\n" }
+      ],
+      "exceptions": [
+        { "path": "supabase/add_career_en.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/add_career_platform.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/add_community_jobs.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/add_raw_input.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/add_skill_notes.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/fix_jobs_real.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/fix_rls_admin.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/fix_rls_strict.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/fix_storage_delete.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/lockdown_jobs.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
+        { "path": "supabase/schema.sql", "reason": "ADR-0003 initial schema", "expires": "2027-02-28" },
+        { "path": "supabase/seed_real_jobs.sql", "reason": "ADR-0003 initial seed", "expires": "2027-02-28" },
+        { "path": "supabase/upgrade_v2.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" }
+      ]
+    },
+    {
+      "id": "api-error-shape",
+      "statement": "API routes return { error: string, code?: string } with explicit HTTP status codes.",
+      "adr": "docs/adr/0003-api-errors-and-auth.md",
+      "proseOnly": "JSON error payload conventions across dynamic NextResponse.json calls are checked by review."
+    },
+    {
+      "id": "server-auth-and-rls",
+      "statement": "Privileged operations verify Supabase Auth session and DB role server-side/RLS, never localStorage.",
+      "adr": "docs/adr/0003-api-errors-and-auth.md",
+      "proseOnly": "Requires Supabase Auth/RLS enforcement and server-side session checks; tracked in audit security issue."
+    },
+    {
+      "id": "commit-format",
+      "statement": "Commit subjects use Conventional Commits in English (feat:, fix:, refactor:, docs:, chore:).",
+      "adr": "docs/adr/0004-checks-testing-and-git.md",
+      "proseOnly": "No commit-msg hook or CI commit linter is installed yet."
+    },
+    {
+      "id": "record-protection",
+      "statement": ".conventions/, docs/adr/, AGENTS.md, and CLAUDE.md are modified only through the conventions skill.",
+      "adr": "docs/adr/0004-checks-testing-and-git.md",
+      "proseOnly": "Enforced by agent guidance and CODEOWNERS review."
+    }
+  ]
+}

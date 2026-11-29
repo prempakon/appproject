@@ -9,12 +9,20 @@ import {
   Sparkles,
   ArrowUpRight,
   Briefcase,
+  Building2,
+  GraduationCap,
 } from 'lucide-react';
 import { rankJobs, matchTone } from '../../lib/jobMatching';
 import { careerLabel, JOB_GROUP_OPTIONS, WORK_MODE_LABELS } from '../../lib/careers';
 import { THAI_PROVINCES } from '../../lib/thaiJobs';
 import { supabase } from '../../lib/supabaseClient';
 import { sanitizeJobQuery } from '../../lib/jobSearch';
+import {
+  buildPartnerCompanies,
+  partnerJobs,
+  UBI_MOU_TAG,
+} from '../../lib/partners';
+import { loadResumeDraft } from '../../lib/resume';
 import type { Job, WorkMode } from '../../lib/platform.types';
 
 const REMOTE_LOCATION = 'ทำงานออนไลน์';
@@ -139,8 +147,8 @@ export default function JobsPage() {
   const [userCareerEn, setUserCareerEn] = useState<string | null>(null);
   const [userSkills, setUserSkills] = useState<string[]>([]);
   const [requiresSerpApi, setRequiresSerpApi] = useState(false);
-  const [externalCount, setExternalCount] = useState(0);
   const [serpError, setSerpError] = useState<string | null>(null);
+  const [partnerQuery, setPartnerQuery] = useState('');
   const [clientAuthed, setClientAuthed] = useState(false);
   const [clientCareer, setClientCareer] = useState<string | null>(null);
   const [clientCareerEn, setClientCareerEn] = useState<string | null>(null);
@@ -177,7 +185,6 @@ export default function JobsPage() {
       profileRef.current.skills = serverSkills;
     }
     setRequiresSerpApi(Boolean(data.requiresSerpApiForThailand || data.missingApiKey));
-    setExternalCount(typeof data.externalCount === 'number' ? data.externalCount : 0);
     setSerpError(typeof data.serpError === 'string' && data.serpError ? data.serpError : null);
     setErrorNote('');
   }, []);
@@ -289,6 +296,63 @@ export default function JobsPage() {
       return bTime - aTime;
     });
   }, [jobs, hasSkills, effSkills, career, effCareerEn, jobLocation]);
+
+  // UBI / MOU partner directory — derived from existing `jobs` rows only.
+  const partnerJobsList = useMemo(() => partnerJobs(jobs), [jobs]);
+  const partnerCompanies = useMemo(() => buildPartnerCompanies(jobs).slice(0, 6), [jobs]);
+  const filteredPartnerJobs = useMemo(() => {
+    const q = partnerQuery.trim().toLowerCase();
+    if (!q) return partnerJobsList;
+    return partnerJobsList.filter((job) =>
+      `${job.title} ${job.company?.name ?? ''} ${job.location}`.toLowerCase().includes(q),
+    );
+  }, [partnerJobsList, partnerQuery]);
+
+  // Readiness check: resume completeness + skill-match readiness (client-side).
+  const readiness = useMemo(() => {
+    const draft = typeof window === 'undefined' ? null : loadResumeDraft();
+    const topScores = rankedJobs.slice(0, 5).map((m) => m.score);
+    const avgScore = topScores.length
+      ? Math.round(topScores.reduce((a, b) => a + b, 0) / topScores.length)
+      : 0;
+    const checks = [
+      { label: 'กรอกข้อมูลการศึกษา / ผลการเรียน', ok: (draft?.education?.length ?? 0) > 0 },
+      {
+        label: 'มีประสบการณ์ทำงาน / ฝึกงาน / ผลงาน',
+        ok: (draft?.experiences?.length ?? 0) > 0 || (draft?.projects?.length ?? 0) > 0,
+      },
+      {
+        label: 'มีใบรับรองหรือเอกสารประกอบ',
+        ok:
+          (draft?.certificateItems?.length ?? 0) > 0 ||
+          (draft?.certifications?.length ?? 0) > 0 ||
+          (draft?.documents?.length ?? 0) > 0,
+      },
+      { label: 'AI ตรวจพบทักษะอย่างน้อย 5 รายการ', ok: effSkills.length >= 5 },
+      { label: 'คะแนน % Match เฉลี่ย ≥ 50', ok: hasSkills && avgScore >= 50 },
+    ];
+    const passed = checks.filter((c) => c.ok).length;
+    return {
+      checks,
+      passed,
+      total: checks.length,
+      pct: Math.round((passed / checks.length) * 100),
+      avgScore,
+      hasDraft: Boolean(draft),
+    };
+  }, [rankedJobs, effSkills, hasSkills]);
+
+  // Missing skills most frequently required by top matches → upskilling hints.
+  const upskillSkills = useMemo(() => {
+    const freq = new Map<string, number>();
+    rankedJobs.slice(0, 8).forEach((match) =>
+      match.missingSkills.forEach((skill) => freq.set(skill, (freq.get(skill) ?? 0) + 1)),
+    );
+    return [...freq.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([skill]) => skill);
+  }, [rankedJobs]);
 
   async function handleSearch(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -573,54 +637,102 @@ export default function JobsPage() {
           )}
         </section>
 
-        <section className="mt-7">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-black text-slate-900">
-                เว็บไซต์ต้นทางแนะนำสำหรับคุณ
-              </h2>
-              <p className="mt-1 text-xs font-medium text-slate-500">
-                สร้างลิงก์ค้นหาจากสายอาชีพ ทักษะ และทำเลของคุณ — สมัครงานบนเว็บไซต์ทางการได้ทันที
-              </p>
-            </div>
-            {hasAiProfile && (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10px] font-extrabold text-emerald-700">
-                ปรับตามผลวิเคราะห์ AI
-              </span>
-            )}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {portals.map((portal) => (
-              <a
-                key={portal.id}
-                href={portal.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`group flex flex-col rounded-2xl border border-t-4 border-slate-200/80 bg-white p-5 shadow-[0_4px_20px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(15,23,42,0.35)] ${portal.border}`}
-              >
-                <span
-                  className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold ${portal.badge}`}
-                >
-                  {portal.name}
-                </span>
-                <h3 className="mt-3 text-sm font-black leading-snug text-slate-900">
-                  {portal.tagline}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{portal.description}</p>
-                <p className="mt-3 line-clamp-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">
-                  ค้นหา: {portal.keyword}
+        {(partnerCompanies.length > 0 || partnerJobsList.length > 0) && (
+          <section className="mt-7">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-lg font-black text-slate-900">
+                  <Building2 className="h-5 w-5 text-emerald-600" />
+                  คลังสถานประกอบการฝึกงานภายใน ({UBI_MOU_TAG})
+                </h2>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  พาร์ทเนอร์ MOU ของมหาวิทยาลัย — อันดับบริษัทจากจำนวนตำแหน่งฝึกงานที่เปิดรับ
                 </p>
-                <span
-                  className={`mt-4 inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-[11px] font-extrabold transition-colors ${portal.button}`}
-                >
-                  ไปที่เว็บไซต์ต้นทาง
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </span>
-              </a>
-            ))}
-          </div>
-        </section>
+              </div>
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10px] font-extrabold text-emerald-700">
+                {partnerJobsList.length} ตำแหน่งจาก {partnerCompanies.length} บริษัท
+              </span>
+            </div>
+
+            {partnerCompanies.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {partnerCompanies.map((company) => (
+                  <article
+                    key={company.id}
+                    className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50/70 to-white p-4 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-black text-slate-900">{company.name}</h3>
+                      <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[9px] font-extrabold text-white">
+                        {UBI_MOU_TAG}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-bold text-slate-500">
+                      {[company.industry, company.location].filter(Boolean).join(' · ') || 'ไม่ระบุ'}
+                    </p>
+                    <p className="mt-1 text-[10px] font-extrabold text-emerald-700">
+                      เปิดรับ {company.openRoles} ตำแหน่งฝึกงาน
+                    </p>
+                    {company.skills.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {company.skills.slice(0, 4).map((skill) => (
+                          <span key={skill} className="rounded-full bg-white px-2 py-0.5 text-[9px] font-bold text-slate-500">
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4">
+              <input
+                value={partnerQuery}
+                onChange={(event) => setPartnerQuery(event.target.value)}
+                placeholder="ค้นหาบริษัท / ตำแหน่งฝึกงานในคลัง UBI / MOU"
+                className={inputClass}
+              />
+              <div className="mt-3 max-h-[380px] space-y-2 overflow-y-auto pr-1">
+                {filteredPartnerJobs.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs font-bold text-slate-400">
+                    ไม่พบตำแหน่งที่ตรงกับคำค้น — ลองล้างคำค้น
+                  </p>
+                ) : (
+                  filteredPartnerJobs.map((job) => (
+                    <div
+                      key={job.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-extrabold text-slate-800">{job.title}</p>
+                        <p className="text-[10px] font-bold text-slate-500">
+                          {job.company?.name ?? 'ไม่ระบุบริษัท'} · {job.location || 'ไม่ระบุทำเล'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-extrabold text-emerald-700">
+                          {UBI_MOU_TAG}
+                        </span>
+                        {job.apply_url && (
+                          <a
+                            href={job.apply_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-full bg-slate-900 px-3 py-1.5 text-[10px] font-extrabold text-white hover:bg-slate-800"
+                          >
+                            สมัคร ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="mt-8">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -634,6 +746,66 @@ export default function JobsPage() {
                 ? `จับคู่จาก ${effSkills.length} ทักษะที่ AI ตรวจพบ`
                 : 'เข้าสู่ระบบและวิเคราะห์โปรไฟล์เพื่อดู % Match'}
             </p>
+          </div>
+
+          <div className="mb-5 grid gap-4 lg:grid-cols-2">
+            <article className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-sm font-black text-slate-900">
+                  <GraduationCap className="h-4 w-4 text-emerald-600" />
+                  ตรวจสอบความพร้อมสู่ตลาดงาน
+                </h3>
+                <span className="rounded-full bg-slate-900 px-3 py-1 text-[10px] font-extrabold text-white">
+                  {readiness.pct}%
+                </span>
+              </div>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-blue-500 transition-all"
+                  style={{ width: `${readiness.pct}%` }}
+                />
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {readiness.checks.map((check) => (
+                  <li key={check.label} className="flex items-start gap-2 text-[11px] font-bold text-slate-600">
+                    <span className={check.ok ? 'text-emerald-600' : 'text-slate-300'}>✓</span>
+                    <span className={check.ok ? '' : 'text-slate-400'}>{check.label}</span>
+                  </li>
+                ))}
+              </ul>
+              {!readiness.hasDraft && (
+                <Link
+                  href="/resume"
+                  className="mt-3 inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 hover:underline"
+                >
+                  ไปกรอกเรซูเม่เพื่อเพิ่มความพร้อม →
+                </Link>
+              )}
+            </article>
+
+            <article className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-black text-slate-900">ทักษะที่ตลาดงานต้องการเพิ่มเติม</h3>
+              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                สรุปจากงานที่ % Match สูงแต่ยังขาดทักษะ — เสริมก่อนสมัครเพื่อเพิ่มโอกาส
+              </p>
+              {upskillSkills.length === 0 ? (
+                <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-4 text-center text-[11px] font-bold text-slate-400">
+                  ยังไม่มีข้อมูล — วิเคราะห์ AI หรือค้นหางานเพื่อดูคำแนะนำ
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {upskillSkills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-800"
+                      title={`แนะนำเรียนรู้/ฝึกฝนทักษะ: ${skill}`}
+                    >
+                      + {skill}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </article>
           </div>
 
           {loading ? (
@@ -767,6 +939,55 @@ export default function JobsPage() {
               })}
             </div>
           )}
+        </section>
+
+        <section className="mt-7">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-black text-slate-900">
+                เว็บไซต์ต้นทางแนะนำสำหรับคุณ
+              </h2>
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                สร้างลิงก์ค้นหาจากสายอาชีพ ทักษะ และทำเลของคุณ — สมัครงานบนเว็บไซต์ทางการได้ทันที
+              </p>
+            </div>
+            {hasAiProfile && (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10px] font-extrabold text-emerald-700">
+                ปรับตามผลวิเคราะห์ AI
+              </span>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {portals.map((portal) => (
+              <a
+                key={portal.id}
+                href={portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`group flex flex-col rounded-2xl border border-t-4 border-slate-200/80 bg-white p-5 shadow-[0_4px_20px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(15,23,42,0.35)] ${portal.border}`}
+              >
+                <span
+                  className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold ${portal.badge}`}
+                >
+                  {portal.name}
+                </span>
+                <h3 className="mt-3 text-sm font-black leading-snug text-slate-900">
+                  {portal.tagline}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{portal.description}</p>
+                <p className="mt-3 line-clamp-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">
+                  ค้นหา: {portal.keyword}
+                </p>
+                <span
+                  className={`mt-4 inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-[11px] font-extrabold transition-colors ${portal.button}`}
+                >
+                  ไปที่เว็บไซต์ต้นทาง
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </span>
+              </a>
+            ))}
+          </div>
         </section>
       </main>
     </div>

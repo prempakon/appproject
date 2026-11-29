@@ -1,0 +1,12 @@
+[
+ {"query": "audit this repo and tell me where the code has drifted from one way of doing things", "should_trigger": true},
+ {"query": "โค้ดเริ่มไม่เป็นระบบแล้ว ช่วยตรวจทั้ง repo หน่อยว่ามีอะไรต้องตัดสินใจใหม่", "should_trigger": true},
+ {"query": "what should we decide next about how this codebase is built? look at the whole thing", "should_trigger": true},
+ {"query": "หาโค้ดซ้ำกับโค้ดตายทั้งโปรเจกต์ แล้วสรุปว่าควรทำอะไรก่อน", "should_trigger": true},
+ {"query": "which parts of this codebase are inconsistent with each other?", "should_trigger": true},
+ {"query": "review my PR before I merge it", "should_trigger": false},
+ {"query": "formatPrice is copied in cart and checkout, make it one shared function", "should_trigger": false},
+ {"query": "set up conventions for this new repo", "should_trigger": false},
+ {"query": "add a wishlist feature", "should_trigger": false},
+ {"query": "fix the eslint errors in src/cart.ts", "should_trigger": false}
+]

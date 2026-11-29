@@ -1,0 +1,16 @@
+[
+ {"query": "agents keep putting new files in random folders in this repo, can you set up rules and checks so every feature follows the same structure?", "should_trigger": true},
+ {"query": "ช่วยวาง convention ของโปรเจกต์นี้หน่อย ยังไม่มีอะไรเขียนไว้เลย อยากให้ CI กันโครงสร้างผิดด้วย", "should_trigger": true},
+ {"query": "we want to switch our error responses to RFC 9457 problem+json across the whole codebase, and make sure nobody writes the old shape again", "should_trigger": true},
+ {"query": "ทำ lint กันไม่ให้ feature import ไส้ใน feature อื่นได้ไหม แล้วพิสูจน์ด้วยว่ามันจับได้จริง", "should_trigger": true},
+ {"query": "starting a new expo mobile app with my team, before anyone writes screens I want us to agree on how a feature is laid out and lock it in", "should_trigger": true},
+ {"query": "the boundary checks in .conventions were written months ago, can you re-prove they still catch violations after the eslint upgrade?", "should_trigger": true},
+ {"query": "ตกลงกันว่า module คุยกันยังไงดี ตอนนี้บางที่ import ตรง บางที่ผ่าน interface", "should_trigger": true},
+ {"query": "fix the eslint errors in src/features/cart/cart.ts", "should_trigger": false},
+ {"query": "add a wishlist feature where customers save products for later", "should_trigger": false},
+ {"query": "อธิบายหน่อยว่า project นี้โครงสร้างเป็นยังไง แต่ละโฟลเดอร์มีไว้ทำอะไร", "should_trigger": false},
+ {"query": "set up prettier with 2-space indent and single quotes", "should_trigger": false},
+ {"query": "write an ADR about why we picked postgres over mongo, we decided last week", "should_trigger": false},
+ {"query": "cart total is wrong when a member buys two mangos, can you find the bug", "should_trigger": false},
+ {"query": "สรุป glossary คำศัพท์ domain ของระบบ ลง CONTEXT.md ให้หน่อย account กับ customer ต่างกันยังไง", "should_trigger": false}
+]

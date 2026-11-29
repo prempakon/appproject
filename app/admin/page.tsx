@@ -81,17 +81,22 @@ export default function AdminDashboard() {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [jobCategories, setJobCategories] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [authChecking, setAuthChecking] = useState(true);
 
   useEffect(() => {
-    const role = localStorage.getItem('userRole');
-    // ถ้าไม่ใช่ admin ให้เด้งกลับหน้า Login ทันที
-    if (role !== 'admin') {
-      router.push('/login');
-      return;
-    }
     let cancelled = false;
     (async () => {
       try {
+        const { requireAdminSession } = await import('../../lib/auth');
+        const session = await requireAdminSession();
+        if (cancelled) return;
+        if (!session) {
+          localStorage.removeItem('userRole');
+          router.replace('/login');
+          return;
+        }
+        setAuthChecking(false);
+
         const [adminData, categories] = await Promise.all([
           (async () => {
             const { listProfilesForAdmin } = await import('../../lib/profiles');
@@ -287,6 +292,14 @@ export default function AdminDashboard() {
       setLoadError(`ลบ ${deleting.name} ไม่สำเร็จ: ${msg} — รัน supabase/fix_rls_admin.sql ใหม่ใน SQL Editor แล้วลองอีกครั้ง`);
     }
   };
+
+  if (authChecking) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[#f8f9fa]">
+        <p className="text-slate-500 animate-pulse">กำลังตรวจสอบสิทธิ์...</p>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-[#f8f9fa] text-slate-800 font-sans">

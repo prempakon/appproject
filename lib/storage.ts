@@ -91,7 +91,8 @@ export async function saveAnalysisReal(userId: string, portfolioId: string, inpu
     soft_note: input.skillNotes?.soft ?? null,
     management_note: input.skillNotes?.management ?? null,
   };
-  const { radar_scores: _omitRadar, ...enrichedNoRadar } = enrichedPayload;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { radar_scores: _unusedRadar, ...enrichedNoRadar } = enrichedPayload;
   const attempts = [
     { ...enrichedPayload, recommended_role: input.recommendedRole ?? null },
     enrichedPayload,

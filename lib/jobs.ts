@@ -1,5 +1,6 @@
 import type { Company, Job, WorkMode } from './platform.types';
 import { isThaiListing } from './thaiJobs';
+import { withUbiMouTag } from './partners';
 
 type Row = Record<string, unknown>;
 
@@ -208,5 +209,22 @@ export async function deleteJob(id: string): Promise<void> {
 export async function setJobActive(id: string, isActive: boolean): Promise<void> {
   const { supabase } = await import('./supabaseClient');
   const { error } = await supabase.from('jobs').update({ is_active: isActive }).eq('id', id);
+  if (error) throw error;
+}
+
+/**
+ * Toggle the UBI / MOU partner marker inside the existing employment_type
+ * column — no schema migration required.
+ */
+export async function setJobPartnerTag(
+  id: string,
+  employmentType: string,
+  enabled: boolean,
+): Promise<void> {
+  const { supabase } = await import('./supabaseClient');
+  const { error } = await supabase
+    .from('jobs')
+    .update({ employment_type: withUbiMouTag(employmentType, enabled) })
+    .eq('id', id);
   if (error) throw error;
 }

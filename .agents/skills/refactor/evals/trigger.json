@@ -1,0 +1,15 @@
+[
+ {"query": "formatPrice is copied in cart, checkout and orders, make it one shared function", "should_trigger": true},
+ {"query": "หน้า main กับ gallery มีโค้ดจัดหมวดหมู่รูปซ้ำกัน ย้ายไปเป็น function กลางให้หน่อย", "should_trigger": true},
+ {"query": "the boundary check fails on three existing features that import each other directly, fix them", "should_trigger": true},
+ {"query": "app/main/page.tsx is 2000 lines, split it into components the way our template does", "should_trigger": true},
+ {"query": "ทำ spec refactor สำหรับ module orders ที่ยังเรียก database ตรงจาก controller", "should_trigger": true},
+ {"query": "the exception for services/legacy in rules.json expires next week, clean up that code so we can drop it", "should_trigger": true},
+ {"query": "มีปุ่มหน้าตาเหมือนกันเขียนแยกกันห้าที่ ทำเป็น component กลาง", "should_trigger": true},
+ {"query": "add a wishlist feature where customers save products for later", "should_trigger": false},
+ {"query": "the cart should refuse more than 10 of the same product in one order", "should_trigger": false},
+ {"query": "cart total returns NaN when the product id doesn't exist, fix it", "should_trigger": false},
+ {"query": "set up lint rules so features only import each other through index.ts", "should_trigger": false},
+ {"query": "อธิบายว่าโฟลเดอร์ lib มีอะไรบ้าง", "should_trigger": false},
+ {"query": "upgrade next to the latest version", "should_trigger": false}
+]

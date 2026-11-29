@@ -26,10 +26,17 @@ interface AiInsight {
   career: string | null;
   careerEn: string | null;
   recommendedRole: string | null;
+  jobKeywords: string[];
   skills: string[];
 }
 
-const EMPTY_INSIGHT: AiInsight = { career: null, careerEn: null, recommendedRole: null, skills: [] };
+const EMPTY_INSIGHT: AiInsight = {
+  career: null,
+  careerEn: null,
+  recommendedRole: null,
+  jobKeywords: [],
+  skills: [],
+};
 
 // ---------------------------------------------------------------------------
 // Row mappers
@@ -177,10 +184,20 @@ async function loadAiInsight(
         ? row.recommended_role.trim()
         : null;
 
+    const jobKeywords = Array.isArray(row.job_keywords)
+      ? dedupeStrings(
+          row.job_keywords
+            .filter((keyword): keyword is string => typeof keyword === 'string')
+            .map((keyword) => sanitizeJobQuery(keyword, 4))
+            .filter(Boolean),
+        ).slice(0, 5)
+      : [];
+
     return {
       career: row.career ? String(row.career) : null,
       careerEn: row.career_en ? String(row.career_en) : null,
       recommendedRole,
+      jobKeywords,
       skills: dedupeStrings(skills).slice(0, 24),
     };
   } catch {
@@ -285,6 +302,7 @@ export async function GET(req: NextRequest) {
             career: hintRole || null,
             careerEn: null,
             recommendedRole: hintRole || null,
+            jobKeywords: [],
             skills: hintSkills,
           };
 
@@ -311,6 +329,7 @@ export async function GET(req: NextRequest) {
     const liveKeywords = resolveJobKeywords({
       role: effectiveInsight.recommendedRole ?? effectiveInsight.career,
       careerEn: effectiveInsight.careerEn,
+      jobKeywords: effectiveInsight.jobKeywords,
       skills: effectiveInsight.skills,
     });
     const boardQueryKey = `board:${safeQuery || 'all'}:${category || 'all'}:${locationFilter || 'all'}:${effectiveWorkMode || 'all'}`;
@@ -627,6 +646,28 @@ async function handleExternalJobSearch(req: NextRequest) {
         jobs = result.jobs;
         serpError = result.serpError;
         serpQuery = result.serpQuery;
+
+        // Thai-first role returned nothing — retry once (max 2) with the first
+        // concise English/secondary keyword so English-titled roles always load.
+        // Thai-titled roles (นักบัญชี, ครู, การตลาด) still win when they match.
+        if (jobs.length === 0) {
+          const tried = new Set([serpQuery.toLowerCase()]);
+          const alternates = dedupeStrings([
+            ...keywords.filter((k) => /[A-Za-z]/.test(k)),
+            ...keywords.filter((k) => !/[A-Za-z]/.test(k)),
+          ])
+            .map((k) => sanitizeJobQuery(k, 4))
+            .filter((q) => q.length > 0 && !tried.has(q.toLowerCase()));
+          for (const alt of alternates.slice(0, 2)) {
+            const retry = await fetchSerpApiJobs(apiKey, alt, level);
+            serpError = retry.serpError ?? serpError;
+            serpQuery = retry.serpQuery;
+            if (retry.jobs.length > 0) {
+              jobs = retry.jobs;
+              break;
+            }
+          }
+        }
       } catch (err) {
         console.error('SerpApi fetch failed:', err instanceof Error ? err.message.slice(0, 200) : err);
         serpError = err instanceof Error ? err.message.slice(0, 200) : 'SerpApi request failed';

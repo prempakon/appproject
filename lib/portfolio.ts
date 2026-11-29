@@ -9,9 +9,12 @@ export const PORTFOLIO_CATEGORY_OPTIONS = [
   'ผลงาน / โปรเจกต์',
   'กิจกรรม / อบรม',
   'เอกสารอื่นๆ',
+  // หมวดที่ 5 — ต้องต่อท้ายเท่านั้น ห้ามสลับ/เปลี่ยนชื่อ 4 หมวดเดิม
+  // เพื่อไม่ให้ไฟล์ที่อัปโหลดไว้แล้วหายจากหมวดของตัวเอง
+  'เอกสาร กยศ.',
 ] as const;
 
-// ลำดับแท็บตัวกรองมาตรฐาน: "ทั้งหมด" + 4 หมวดจริง
+// ลำดับแท็บตัวกรองมาตรฐาน: "ทั้งหมด" + 5 หมวดจริง
 export const PORTFOLIO_CATEGORIES = [
   ALL_PORTFOLIO_CATEGORY,
   ...PORTFOLIO_CATEGORY_OPTIONS,
@@ -37,6 +40,9 @@ export function inferPortfolioCategory(title: string, fileType = ''): PortfolioC
   }
   if (/อบรม|กิจกรรม|training|workshop|seminar|activity|event/.test(text)) {
     return 'กิจกรรม / อบรม';
+  }
+  if (/กยศ|กองทุนเงินให้กู้ยืม|student\s*loan/.test(text)) {
+    return 'เอกสาร กยศ.';
   }
   if (/เอกสาร|ใบผ่าน|transcript|resume|เรซูเม่|ใบสมัคร|report/.test(text)) {
     return 'เอกสารอื่นๆ';

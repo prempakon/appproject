@@ -1,0 +1,19 @@
+[
+ {"query": "add a wishlist feature: customers can save products for later and see the total", "should_trigger": true},
+ {"query": "เพิ่ม feature โปรโมชั่น ให้ร้านตั้งส่วนลดเป็นช่วงเวลาได้", "should_trigger": true},
+ {"query": "we need a reviews module so customers can rate products 1-5 with a comment", "should_trigger": true},
+ {"query": "ทำหน้าใหม่สำหรับดูประวัติการสั่งซื้อ", "should_trigger": true},
+ {"query": "create a shipping feature that calculates delivery fee by province", "should_trigger": true},
+ {"query": "สร้าง domain ใหม่ชื่อ supplier เก็บชื่อกับเบอร์โทร", "should_trigger": true},
+ {"query": "the cart should refuse more than 10 of the same product", "should_trigger": false},
+ {"query": "add a phone number field to products in the catalog", "should_trigger": false},
+ {"query": "เพิ่ม endpoint ยกเลิกออเดอร์ใน cart", "should_trigger": false},
+ {"query": "set up conventions for this repo so agents stop putting files in the wrong place", "should_trigger": false},
+ {"query": "rename the cart feature to basket everywhere", "should_trigger": false},
+ {"query": "write tests for the catalog feature", "should_trigger": false},
+ {"query": "add lodash as a dependency", "should_trigger": false},
+ {"query": "เพิ่มระบบจองคิว ให้ลูกค้าเลือกบริการ เลือกช่าง เลือกเวลา", "should_trigger": true},
+ {"query": "we need a booking system so customers can reserve a time slot", "should_trigger": true},
+ {"query": "add a notifications feature that emails customers when their order ships", "should_trigger": true},
+ {"query": "ลูกค้าต้องยกเลิกคิวได้ ไม่ทันเวลาก็ปฏิเสธ", "should_trigger": false}
+]

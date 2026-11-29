@@ -7,6 +7,19 @@ export const CAREER_OPTIONS = [
   { value: 'Cybersecurity Analyst', label: 'นักวิเคราะห์ความมั่นคงปลอดภัยไซเบอร์' },
   { value: 'Marketing Strategist', label: 'นักกลยุทธ์การตลาด' },
   { value: 'Finance Analyst', label: 'นักวิเคราะห์การเงิน' },
+  // Non-IT tracks — keep the existing values above untouched so saved rows
+  // and analytics labels still resolve, then widen coverage for every major.
+  { value: 'Accountant', label: 'นักบัญชี' },
+  { value: 'Teacher', label: 'ครู / อาจารย์' },
+  { value: 'Nurse', label: 'พยาบาลวิชาชีพ' },
+  { value: 'Healthcare Specialist', label: 'บุคลากรสายสุขภาพ' },
+  { value: 'Graphic Designer', label: 'นักออกแบบกราฟิก' },
+  { value: 'Hospitality Specialist', label: 'งานบริการ / ท่องเที่ยว' },
+  { value: 'Civil Engineer', label: 'วิศวกรโยธา' },
+  { value: 'Mechanical Engineer', label: 'วิศวกรเครื่องกล' },
+  { value: 'Digital Marketer', label: 'นักการตลาดดิจิทัล' },
+  { value: 'Human Resources', label: 'ทรัพยากรบุคคล' },
+  { value: 'Logistics Specialist', label: 'โลจิสติกส์ / ซัพพลายเชน' },
 ] as const;
 
 // Broad cross-industry groups for the "จับคู่งาน" สายอาชีพ filter. Values are

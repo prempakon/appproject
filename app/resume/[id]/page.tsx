@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import ResumePreview from '../../components/ResumePreview';
-import { loadResumeById } from '../../../lib/resume';
+import { loadResumeById, publicResumeData } from '../../../lib/resume';
 import { downloadElementAsPdf } from '../../../lib/pdf';
 import type { ResumeData } from '../../../lib/platform.types';
 
@@ -45,7 +45,8 @@ function ResumeByIdViewer() {
         if (!resume) {
           if (!cancelled) setError('ไม่พบเรซูเม่นี้ หรือลิงก์อาจหมดอายุ/ถูกปิดการแชร์');
         } else if (!cancelled) {
-          setData(resume);
+          // Employers only see owner-approved docs; private categories hidden.
+          setData(publicResumeData(resume));
         }
       } catch {
         if (!cancelled) setError('เปิดเรซูเม่ไม่สำเร็จ กรุณาลองใหม่');

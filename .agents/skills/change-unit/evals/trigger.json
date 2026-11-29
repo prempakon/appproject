@@ -1,0 +1,18 @@
+[
+ {"query": "the cart should refuse more than 10 of the same product in one order and say why", "should_trigger": true},
+ {"query": "products need a stock count, and findProduct should return it", "should_trigger": true},
+ {"query": "เพิ่มเงื่อนไขใน cart ว่าสมาชิกได้ส่วนลด 10% ถ้าซื้อเกิน 1000 บาท", "should_trigger": true},
+ {"query": "แก้ catalog ให้ค้นหาสินค้าจากชื่อได้ด้วย", "should_trigger": true},
+ {"query": "cart is getting big, does it need refactoring or splitting?", "should_trigger": true},
+ {"query": "add a removeLine function to the cart", "should_trigger": true},
+ {"query": "add a wishlist feature where customers save products", "should_trigger": false},
+ {"query": "cart total returns NaN when the product id doesn't exist, fix it", "should_trigger": false},
+ {"query": "set up lint rules so features only import each other through index.ts", "should_trigger": false},
+ {"query": "อธิบายว่า totalSatang ทำงานยังไง", "should_trigger": false},
+ {"query": "run the tests and tell me what fails", "should_trigger": false},
+ {"query": "upgrade typescript to the latest version", "should_trigger": false},
+ {"query": "ลูกค้าต้องยกเลิกคิวได้ แต่ต้องก่อนเวลานัดอย่างน้อย 2 ชั่วโมง ไม่งั้นปฏิเสธ", "should_trigger": true},
+ {"query": "customers should be able to cancel an order unless it has shipped", "should_trigger": true},
+ {"query": "ห้ามใส่จำนวนสินค้าติดลบใน cart", "should_trigger": true},
+ {"query": "เพิ่มระบบจองคิว ให้ลูกค้าเลือกบริการ เลือกช่าง เลือกเวลา", "should_trigger": false}
+]

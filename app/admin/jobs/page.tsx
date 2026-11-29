@@ -12,6 +12,7 @@ import {
   setJobActive,
 } from '../../../lib/jobs';
 import { CAREER_OPTIONS, careerLabel, WORK_MODE_LABELS } from '../../../lib/careers';
+import { isUbiMouJob, UBI_MOU_TAG, withUbiMouTag, withoutUbiMouTag } from '../../../lib/partners';
 import type { Company, Job, WorkMode } from '../../../lib/platform.types';
 
 type Tab = 'companies' | 'jobs';
@@ -38,6 +39,7 @@ const emptyJob = {
   career_category: '',
   salary_range: '',
   apply_url: '',
+  ubi_mou: false,
 };
 
 function formatError(err: unknown): string {
@@ -63,14 +65,17 @@ export default function AdminJobsPage() {
   const [jobForm, setJobForm] = useState(emptyJob);
 
   useEffect(() => {
-    if (localStorage.getItem('userRole') !== 'admin') {
-      router.push('/login');
-      return;
-    }
-
     let cancelled = false;
     (async () => {
       try {
+        const { requireAdminSession } = await import('../../../lib/auth');
+        const session = await requireAdminSession();
+        if (cancelled) return;
+        if (!session) {
+          localStorage.removeItem('userRole');
+          router.replace('/login');
+          return;
+        }
         const data = await listAllJobsAdmin();
         if (cancelled) return;
         setCompanies(data.companies);
@@ -153,7 +158,8 @@ export default function AdminJobsPage() {
         responsibilities: splitLines(jobForm.responsibilities),
         location: jobForm.location,
         work_mode: jobForm.work_mode,
-        employment_type: jobForm.employment_type,
+        // UBI/MOU flag lives in the employment_type text — no new SQL column.
+        employment_type: withUbiMouTag(jobForm.employment_type, jobForm.ubi_mou),
         required_skills: splitList(jobForm.required_skills),
         nice_to_have: splitList(jobForm.nice_to_have),
         career_en: jobForm.career_en,
@@ -501,11 +507,22 @@ export default function AdminJobsPage() {
                   <label className="block">
                     <span className={labelClass}>ประเภทการจ้าง</span>
                     <input
-                      value={jobForm.employment_type}
+                      value={withoutUbiMouTag(jobForm.employment_type)}
                       onChange={(event) => setJobForm({ ...jobForm, employment_type: event.target.value })}
                       placeholder="พนักงานประจำ / ฝึกงาน / พาร์ทไทม์"
                       className={inputClass}
                     />
+                  </label>
+                  <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={jobForm.ubi_mou}
+                      onChange={(event) => setJobForm({ ...jobForm, ubi_mou: event.target.checked })}
+                      className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+                    />
+                    <span className="text-xs font-extrabold text-slate-700">
+                      สถานประกอบการพาร์ทเนอร์ {UBI_MOU_TAG} (แสดงในคลังฝึกงานบนหน้าจับคู่งาน)
+                    </span>
                   </label>
                   <label className="block">
                     <span className={labelClass}>ช่วงเงินเดือน</span>
@@ -609,6 +626,11 @@ export default function AdminJobsPage() {
                             {job.career_en && (
                               <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[9px] font-extrabold text-blue-700">
                                 {careerLabel(job.career_en)}
+                              </span>
+                            )}
+                            {isUbiMouJob(job) && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-extrabold text-emerald-700">
+                                {UBI_MOU_TAG}
                               </span>
                             )}
                             {(job.required_skills ?? []).slice(0, 3).map((skill) => (

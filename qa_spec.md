@@ -88,3 +88,11 @@
   - RadarChart ขยายเป็น `viewBox 0 0 460 340` — ป้าย 6 แกนภาษาไทยที่ radius 132 ต้องไม่ถูกขอบ SVG ตัด (textAnchor `middle`/`start`/`end` ถูกต้อง) ทุกจุดที่ใช้กราฟ
   - Popup Modal ต้องไม่มีปุ่ม `ดาวน์โหลด PDF` ซ้ำใน banner `สรุปสายงานที่สอดคล้อง` — เหลือเฉพาะปุ่มสีน้ำเงินใน footer modal
   - `/analytics`: toggle `คะแนนล่าสุด (Latest)` / `คะแนนสูงสุดรายด้าน (Peak per Axis)` ต้อง sync ทั้ง radar และ stat cards; ทักษะที่ตรวจพบซ้ำในหลายเอกสารต้องนับเป็น 1 unique skill พร้อม badge `พบใน N เอกสาร`
+
+- [X] **TC-13: Part 1 UX Upgrade — Auth-Aware Home, Inline Analysis, Career Avatar & 5th Category (`components/LandingPage.tsx`, `app/main/page.tsx`, `components/AnalysisResultView.tsx`, `lib/portfolio.ts`)**
+  - **`radar_scores` schema safety:** ทุกการอ่าน `analysis_results` ต้องใช้ `.select('*')` และ mapper ต้องรองรับทั้ง `radar_scores`, `scores`, และ nested shapes — ต้องไม่เกิด error `column analysis_results.radar_scores does not exist` แม้ DB จริงไม่มีคอลัมน์นั้น
+  - **Landing page auth-aware:** ผู้ใช้ที่ล็อกอินต้องไม่เห็นปุ่ม `เข้าสู่ระบบ` / `สมัครสมาชิก` / CTA สมัครใน hero หรือ footer; ต้องเห็นปุ่ม workspace `/main`, `/jobs`, `/resume` และ section `ผลการวิเคราะห์ทักษะล่าสุด` ด้านล่างก่อน footer (มี loading/error/empty state); ผู้ใช้ทั่วไปยังเห็น CTA เดิม
+  - **`/main` inline analysis:** `ผลการวิเคราะห์ทักษะล่าสุด` ต้องอยู่บนสุดก่อน upload, อัปเดตเมื่อเลือกประวัติ, และมี trigger `วิเคราะห์ผลงานใหม่` เปิด/ซ่อนแบบฟอร์มโดยไม่กระทบ PDF download, history drawer, gallery grid, multi-select, floating dock หรือ move-category modal
+  - **Career avatar:** `สรุปสายงานที่สอดคล้อง` ต้องแสดง avatar 3D-style ตามสายอาชีพ (Developer, Healthcare, Teacher, Accountant, Designer/Artist, Hospitality, Engineer) แทนไอคอนกระเป๋าเอกสาร
+  - **5th category:** `lib/portfolio.ts` ต้องมี 5 หมวดโดย 4 หมวดเดิมชื่อไม่เปลี่ยน และเพิ่ม `เอกสาร กยศ.` เป็นลำดับที่ 5; PDF cards ต้องมี badge `PDF` + metadata (ชื่อไฟล์/วันที่) ชัดเจน
+  - **Preserved:** RadarChart `viewBox 0 0 460 340` และปุ่ม `ดาวน์โหลด PDF` ต้องยังทำงานเหมือนเดิม; `npx tsc --noEmit` และ `npm run build` ต้องผ่าน

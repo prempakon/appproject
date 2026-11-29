@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
 import ResultModal from '../components/ResultModal'; 
 import { AnalysisResultView } from '../../components/AnalysisResultView';
-import { JobRecommendationsSection } from '../../components/JobRecommendationsSection';
+import { useAnalysis } from '../../context/AnalysisContext';
+import { downloadElementAsPdf } from '../../lib/pdf';
 import { supabase } from '../../lib/supabaseClient';
 import type { ScoreDimensions } from '../../lib/platform.types';
 import {
@@ -287,6 +288,15 @@ function toScore100(value: unknown, fallback = 0) {
 
 export default function PortfolioStorage() {
   const router = useRouter();
+  const {
+    status: globalAnalysisStatus,
+    progressLabel: globalProgressLabel,
+    latestResult: globalLatestResult,
+    errorMessage: globalAnalysisError,
+    startAnalysis,
+  } = useAnalysis();
+  const syncedProcessingRef = useRef(false);
+  const consumedResultRef = useRef<unknown>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'preview' | 'processing' | 'success'>('idle');
@@ -315,6 +325,9 @@ export default function PortfolioStorage() {
   const [selectedModalFiles, setSelectedModalFiles] = useState<CloudFile[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryFileInputRef = useRef<HTMLInputElement>(null);
+  const uploadPanelRef = useRef<HTMLElement | null>(null);
+  const analysisCardRef = useRef<HTMLElement | null>(null);
+  const [analysisPdfBusy, setAnalysisPdfBusy] = useState(false);
   const [gallerySaving, setGallerySaving] = useState(false);
 
   const [userProfile, setUserProfile] = useState<UserProfile>(() => {
@@ -330,7 +343,6 @@ export default function PortfolioStorage() {
   const [analysisView, setAnalysisView] = useState<AnalysisView | null>(null);
   const [myPortfolios, setMyPortfolios] = useState<PortfolioRow[]>([]);
   const [myHistory, setMyHistory] = useState<AnalysisHistoryItem[]>([]);
-  const [historyReady, setHistoryReady] = useState(false);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -471,7 +483,6 @@ export default function PortfolioStorage() {
       setHistoryError(errText(err, 'โหลดประวัติการวิเคราะห์ไม่สำเร็จ'));
     } finally {
       setHistoryLoading(false);
-      setHistoryReady(true);
     }
   };
 
@@ -479,6 +490,47 @@ export default function PortfolioStorage() {
     setIsHistoryDrawerOpen(true);
     void loadAnalysisHistory();
   };
+
+  // Sync the global background-analysis state into this page: coming back
+  // mid-run restores the processing UI; a finished run refreshes history so
+  // "ผลการวิเคราะห์ทักษะล่าสุด" updates without a manual reload.
+  useEffect(() => {
+    // Deferred so the state sync runs as a callback, not synchronously in the
+    // effect body (react-hooks/set-state-in-effect).
+    const timer = window.setTimeout(() => {
+      if (globalAnalysisStatus === 'analyzing' && uploadStatus === 'idle') {
+        syncedProcessingRef.current = true;
+        setUploadStatus('processing');
+        return;
+      }
+      if (
+        (globalAnalysisStatus === 'completed' || globalAnalysisStatus === 'error') &&
+        syncedProcessingRef.current
+      ) {
+        syncedProcessingRef.current = false;
+        setUploadStatus('idle');
+        if (globalAnalysisStatus === 'error') {
+          setAnalysisError(globalAnalysisError ?? 'AI วิเคราะห์ไม่สำเร็จ ลองใหม่อีกครั้ง');
+        } else {
+          void loadAnalysisHistory();
+          void refreshMyPortfolios();
+        }
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [globalAnalysisStatus, globalAnalysisError, uploadStatus]);
+
+  // A run that finished while this page was unmounted still refreshes the
+  // history list once on mount (latestResult is consumed exactly once).
+  useEffect(() => {
+    if (globalLatestResult && globalLatestResult !== consumedResultRef.current) {
+      consumedResultRef.current = globalLatestResult;
+      void loadAnalysisHistory();
+      void refreshMyPortfolios();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [globalLatestResult]);
 
   const categoryFor = (file: { id: string; title: string; file_type: string; category?: string | null }): GalleryCategory =>
     categoryMap[file.id] ?? asGalleryCategory(file.category) ?? inferCategory(file.title, file.file_type);
@@ -600,6 +652,7 @@ export default function PortfolioStorage() {
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
   const openMediaModal = () => {
@@ -721,22 +774,13 @@ export default function PortfolioStorage() {
         const chunkIds = (await Promise.all(chunk.map((f) => tokenForFile(f)))).sort();
         form.append('fileIds', chunkIds.join(','));
         if (forceReanalyze) form.append('forceReanalyze', 'true');
-        const res = await fetch('/api/analyze', {
-          method: 'POST',
-          body: form,
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
-        });
-        if (res.status === 413) {
-          throw new Error('ไฟล์รวมใหญ่เกินไป ลองลดจำนวนไฟล์ต่อรอบแล้วลองใหม่');
-        }
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({})) as { error?: string; detail?: string };
-          if (errBody.detail) console.error('AI analyze detail:', errBody.detail);
-          throw new Error(errBody.error || `AI วิเคราะห์ไม่สำเร็จ (HTTP ${res.status})`);
-        }
-        const data = await res.json();
+        // เรียกผ่าน global provider — fetch ไม่มี AbortController จึงทำงานต่อ
+        // ได้แม้ผู้ใช้เปลี่ยนหน้าไปดู /jobs หรือ /resume ระหว่างวิเคราะห์
+        const data = await startAnalysis(
+          form,
+          session.access_token,
+          chunks.length > 1 ? `กำลังวิเคราะห์รอบที่ ${ci + 1}/${chunks.length}...` : undefined,
+        );
         if (data.cachedAnalysis) sawCachedResponse = true;
         else sawFreshResponse = true;
         if (!Array.isArray(data.skills)) {
@@ -1321,6 +1365,10 @@ export default function PortfolioStorage() {
   const selectHistoryItem = (item: AnalysisHistoryItem) => {
     setAnalysisView(analysisViewForHistory(item));
     setIsHistoryDrawerOpen(false);
+    // Scroll the inline result card into view once it re-renders.
+    window.setTimeout(() => {
+      analysisCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   const openHistoryFullModal = (item: AnalysisHistoryItem) => {
@@ -1334,7 +1382,7 @@ export default function PortfolioStorage() {
   };
 
   const selectAllVisibleItems = () => {
-    const visibleIds = filteredPortfolios.slice(0, 6).map((file) => file.id);
+    const visibleIds = filteredPortfolios.map((file) => file.id);
     setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
   };
 
@@ -1411,6 +1459,19 @@ export default function PortfolioStorage() {
   const displayAnalysis = displayView?.analysis ?? null;
   const displayRadarScores = displayAnalysis?.radarScores ?? null;
 
+  const handleAnalysisPdf = async () => {
+    if (!analysisCardRef.current || analysisPdfBusy) return;
+    setAnalysisPdfBusy(true);
+    try {
+      const label = (displayAnalysis?.careerEn || displayAnalysis?.career || 'skill-analysis')
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-|-$/g, '') || 'skill-analysis';
+      await downloadElementAsPdf(analysisCardRef.current, `analysis-${label}.pdf`);
+    } finally {
+      setAnalysisPdfBusy(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#f8f9fa] text-slate-800 font-sans relative overflow-x-hidden flex flex-col">
       <input type="file" multiple ref={fileInputRef} onChange={handleLocalFileSelect} accept=".pdf,.jpg,.jpeg,.png" className="hidden" />
@@ -1419,9 +1480,9 @@ export default function PortfolioStorage() {
       <ResultModal
         isOpen={showResultModal}
         onClose={() => setShowResultModal(false)}
-        files={analysisView?.files ?? []}
-        analysis={analysisView?.analysis ?? null}
-        analyzedAt={analysisView?.analyzedAt ?? null}
+        files={displayView?.files ?? []}
+        analysis={displayView?.analysis ?? null}
+        analyzedAt={displayView?.analyzedAt ?? null}
       />
 
       {/* SLIDE-OVER DRAWER: ประวัติการวิเคราะห์ */}
@@ -1608,10 +1669,14 @@ export default function PortfolioStorage() {
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={file.imageUrl} alt={file.title} className={`w-full h-full object-cover transition-transform duration-500 ${isSelected ? 'scale-105 opacity-90' : 'group-hover:scale-105'}`} />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-slate-50">
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 text-slate-300">
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-rose-50 via-white to-slate-100">
+                            <span className="rounded-lg bg-rose-600 px-2.5 py-1 text-[10px] font-black tracking-wide text-white shadow-sm">
+                              {file.type || 'PDF'}
+                            </span>
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-8 w-8 text-rose-300">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                             </svg>
+                            <span className="px-2 text-center text-[10px] font-bold text-slate-500">ไฟล์แนบ · พรีวิวรูปภาพไม่พร้อม</span>
                           </div>
                         )}
                       </div>
@@ -1730,8 +1795,8 @@ export default function PortfolioStorage() {
       )}
 
       {/* ================= เนื้อหาหลัก (Main Content) ================= */}
-      <div className="max-w-7xl mx-auto px-4 md:px-8 space-y-12 flex flex-col h-full w-full py-8">
-        
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-8 flex flex-col h-full w-full">
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-2xl font-black tracking-tight text-slate-900">วิเคราะห์ทักษะด้วย AI</h2>
@@ -1749,7 +1814,10 @@ export default function PortfolioStorage() {
           </button>
         </div>
 
-        <section className="relative w-full flex-shrink-0">
+        <section
+          ref={uploadPanelRef}
+          className="relative w-full flex-shrink-0 scroll-mt-6 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_24px_rgba(15,23,42,0.04)] md:p-6"
+        >
           <div
             onDragOver={uploadStatus === 'idle' ? handleDragOver : undefined}
             onDragLeave={uploadStatus === 'idle' ? handleDragLeave : undefined}
@@ -1823,8 +1891,14 @@ export default function PortfolioStorage() {
             {uploadStatus === 'processing' && (
               <div className="flex flex-col items-center animate-in fade-in zoom-in duration-500 overflow-hidden flex-shrink-0 w-full py-6">
                 <div className="w-16 h-16 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mb-6"></div>
-                <h3 className="text-xl md:text-2xl font-extrabold text-slate-800 mb-2 text-center flex-shrink-0">AI กำลังวิเคราะห์เอกสาร {selectedFiles.length} รายการ...</h3>
-                {batchProgress && <p className="text-sm font-bold text-blue-600 text-center">{batchProgress}</p>}
+                <h3 className="text-xl md:text-2xl font-extrabold text-slate-800 mb-2 text-center flex-shrink-0">
+                  {selectedFiles.length > 0
+                    ? `AI กำลังวิเคราะห์เอกสาร ${selectedFiles.length} รายการ...`
+                    : 'AI กำลังวิเคราะห์เอกสารพอร์ต...'}
+                </h3>
+                {(batchProgress ?? (uploadStatus === 'processing' ? globalProgressLabel : null)) && (
+                  <p className="text-sm font-bold text-blue-600 text-center">{batchProgress ?? globalProgressLabel}</p>
+                )}
               </div>
             )}
 
@@ -1887,48 +1961,85 @@ export default function PortfolioStorage() {
           </div>
         )}
 
-        {displayView && displayAnalysis && displayRadarScores && (
-          <AnalysisResultView
-            career={displayAnalysis.career}
-            careerEn={displayAnalysis.careerEn}
-            scores={displayRadarScores}
-            skills={displayAnalysis.skills}
-            skillNotes={displayAnalysis.skillNotes}
-            meta={[
-              displayView.analyzedAt ? `วิเคราะห์เมื่อ ${displayView.analyzedAt}` : null,
-              `${displayView.files.length} ไฟล์: ${displayView.files.map((f) => f.name).join(', ')}`,
-            ].filter(Boolean).join(' · ')}
-            chartSize={380}
-            action={
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowResultModal(true)}
-                  className="inline-flex h-10 items-center rounded-full bg-slate-900 px-4 text-xs font-bold text-white transition-colors hover:bg-slate-800"
-                >
-                  ดูผลฉบับเต็ม
-                </button>
-                {analysisView && selectedFiles.length > 0 && uploadStatus !== 'processing' && (
+        {displayView && displayAnalysis && displayRadarScores ? (
+          <section
+            ref={analysisCardRef}
+            className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)]"
+          >
+            <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h3 className="text-xl font-black tracking-tight text-slate-900">ผลการวิเคราะห์ทักษะล่าสุด</h3>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  เลือกประวัติย้อนหลังได้จากปุ่ม “ประวัติการวิเคราะห์” ด้านบน — ผลลัพธ์อัปเดตทันที
+                </p>
+              </div>
+              {displayView.analyzedAt && (
+                <span className="text-[11px] font-bold text-slate-400">วิเคราะห์เมื่อ {displayView.analyzedAt}</span>
+              )}
+            </div>
+            <AnalysisResultView
+              career={displayAnalysis.career}
+              careerEn={displayAnalysis.careerEn}
+              scores={displayRadarScores}
+              skills={displayAnalysis.skills}
+              skillNotes={displayAnalysis.skillNotes}
+              meta={[
+                displayView.analyzedAt ? `วิเคราะห์เมื่อ ${displayView.analyzedAt}` : null,
+                `${displayView.files.length} ไฟล์: ${displayView.files.map((f) => f.name).join(', ')}`,
+              ].filter(Boolean).join(' · ')}
+              chartSize={380}
+              action={
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void startAIProcessing(true)}
-                    className="inline-flex h-10 items-center rounded-full border border-blue-600 bg-white px-4 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50"
+                    onClick={() => {
+                      // Pin the currently displayed record (incl. history-derived
+                      // views) so the modal always has the full report to render.
+                      if (!analysisView && displayView) setAnalysisView(displayView);
+                      setIsHistoryDrawerOpen(false);
+                      analysisCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      setShowResultModal(true);
+                    }}
+                    className="inline-flex h-10 items-center rounded-full bg-slate-900 px-4 text-xs font-bold text-white transition-colors hover:bg-slate-800"
                   >
-                    วิเคราะห์ใหม่ (บังคับ)
+                    ดูผลฉบับเต็ม
                   </button>
-                )}
-              </div>
-            }
-          />
-        )}
-
-        {historyReady && (
-          <JobRecommendationsSection
-            role={displayAnalysis?.recommendedRole ?? displayAnalysis?.career ?? null}
-            careerEn={displayAnalysis?.careerEn ?? null}
-            skills={displayAnalysis?.skills ?? []}
-            hasAnalysis={Boolean(displayAnalysis)}
-          />
+                  {analysisView && selectedFiles.length > 0 && uploadStatus !== 'processing' && (
+                    <button
+                      type="button"
+                      onClick={() => void startAIProcessing(true)}
+                      className="inline-flex h-10 items-center rounded-full border border-blue-600 bg-white px-4 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50"
+                    >
+                      วิเคราะห์ใหม่ (บังคับ)
+                    </button>
+                  )}
+                </div>
+              }
+            />
+            <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => void handleAnalysisPdf()}
+                disabled={analysisPdfBusy}
+                className="inline-flex h-10 items-center rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-900 disabled:opacity-60"
+              >
+                {analysisPdfBusy ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF'}
+              </button>
+              <Link
+                href="/jobs"
+                className="inline-flex h-10 items-center rounded-full bg-blue-600 px-4 text-xs font-extrabold text-white transition-colors hover:bg-blue-700"
+              >
+                ดูตำแหน่งงานที่ตรงกับสายอาชีพนี้ →
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <section className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
+            <p className="text-sm font-bold text-slate-600">ยังไม่มีผลการวิเคราะห์</p>
+            <p className="mt-1 text-xs font-medium text-slate-400">
+              อัปโหลดผลงานหรือเลือกรายการจากคลังด้านล่าง แล้วกด “ให้ AI วิเคราะห์ทักษะ” — ผลลัพธ์จะแสดงที่นี่ทันที
+            </p>
+          </section>
         )}
 
         {/* --- คลังผลงาน --- */}
@@ -2067,7 +2178,7 @@ export default function PortfolioStorage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
             {filteredPortfolios.length > 0 ? (
-              filteredPortfolios.slice(0, 6).map((file) => {
+              filteredPortfolios.map((file) => {
               const card = { id: `db-${file.id}`, title: file.title, imageUrl: file.file_url, type: file.file_type };
               const analysisSelected = gallerySelected.some((f) => f.id === card.id);
               const manageSelected = selectedIds.includes(file.id);
@@ -2085,11 +2196,16 @@ export default function PortfolioStorage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={file.file_url} alt={file.title} draggable={false} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out flex-shrink-0 pointer-events-none" />
                   ) : (
-                    <a href={file.file_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-blue-50/50 transition-colors">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-10 h-10 text-slate-300">
+                    <a href={file.file_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-rose-50 via-white to-slate-100 transition-colors hover:from-rose-100">
+                      <span className="rounded-lg bg-rose-600 px-3 py-1 text-[10px] font-black tracking-wide text-white shadow-sm">
+                        {file.file_type || 'PDF'}
+                      </span>
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-10 w-10 text-rose-300">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                       </svg>
-                      <span className="text-[10px] font-extrabold text-slate-400">แตะเพื่อเปิดไฟล์</span>
+                      <span className="text-[11px] font-extrabold text-rose-600">เปิดไฟล์ PDF</span>
+                      <span className="max-w-[85%] truncate text-[10px] font-medium text-slate-500">{file.title}</span>
+                      <span className="text-[10px] font-medium text-slate-400">อัปโหลด {new Date(file.created_at).toLocaleDateString('th-TH')}</span>
                     </a>
                   )}
                 </div>
@@ -2156,7 +2272,6 @@ export default function PortfolioStorage() {
             )}
           </div>
         </section>
-
       </div>
     </main>
   );

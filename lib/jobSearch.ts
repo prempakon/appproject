@@ -37,6 +37,9 @@ export function resolveJobKeywords(input: {
   jobKeywords?: string[];
 }): string[] {
   const result: string[] = [];
+  // Role/title first so a profile with no detected skills still produces a
+  // valid search — any industry, Thai or English.
+  pushUnique(result, [input.role ?? '', input.careerEn ?? ''], 2);
   pushUnique(result, input.jobKeywords ?? [], 8);
   pushUnique(result, input.skills ?? [], 8);
   return result.slice(0, 8);
@@ -71,18 +74,37 @@ export function buildQueryKey(role: string, keywords: string[], level: JobLevel)
 // Common tech/office skill vocabulary used to extract real required skills
 // from live job posting text (title + description) when the source API does
 // not provide a structured skills/tags field.
+// Cross-industry vocabulary: IT is only one block, so healthcare, education,
+// accounting, hospitality, engineering and marketing majors all produce
+// meaningful % Match signals from live postings.
 const COMMON_JOB_SKILLS = [
+  // IT / data
   'JavaScript', 'TypeScript', 'React', 'Next.js', 'Node.js', 'Vue.js', 'Angular',
   'React Native', 'Flutter', 'Python', 'Java', 'C#', '.NET', 'PHP', 'Laravel',
   'HTML', 'CSS', 'Tailwind', 'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Supabase',
   'Firebase', 'AWS', 'Azure', 'GCP', 'Docker', 'Kubernetes', 'Linux', 'Git',
-  'REST API', 'GraphQL', 'WordPress', 'Excel', 'Power BI', 'Tableau',
+  'REST API', 'GraphQL', 'WordPress', 'Power BI', 'Tableau',
   'Data Analysis', 'Data Visualization', 'Machine Learning', 'Statistics',
   'Figma', 'UI/UX', 'UX Design', 'UI Design', 'Prototyping', 'User Research',
-  'Digital Marketing', 'SEO', 'Google Analytics', 'Content Marketing',
-  'Social Media', 'Copywriting', 'Accounting', 'Financial Analysis',
   'Cybersecurity', 'Network Security', 'Incident Response', 'SIEM',
-  'Project Management', 'Scrum', 'Agile',
+  // Business / finance / office
+  'Excel', 'Accounting', 'Financial Analysis', 'Bookkeeping', 'Tax', 'Audit',
+  'Business Analysis', 'Project Management', 'Scrum', 'Agile',
+  'Digital Marketing', 'SEO', 'Google Analytics', 'Content Marketing',
+  'Social Media', 'Copywriting', 'Customer Service', 'Sales',
+  'Human Resources', 'Recruitment', 'Logistics', 'Supply Chain',
+  // Healthcare
+  'Patient Care', 'Nursing', 'First Aid', 'BLS', 'Infection Control',
+  'Medical Records', 'Pharmacology', 'Vital Signs', 'Elderly Care',
+  // Education
+  'Teaching', 'Lesson Planning', 'Curriculum Design', 'Classroom Management',
+  'Assessment', 'TESOL', 'English Teaching', 'Tutoring',
+  // Design / creative / hospitality / engineering
+  'Graphic Design', 'Adobe Photoshop', 'Adobe Illustrator', 'Brand Identity',
+  'Video Editing', 'Photography', 'Hospitality', 'Hotel Operations',
+  'Event Planning', 'Food and Beverage', 'AutoCAD', 'SolidWorks',
+  'Civil Engineering', 'Mechanical Engineering', 'Electrical Engineering',
+  'Quality Control', 'Manufacturing',
 ];
 
 /**

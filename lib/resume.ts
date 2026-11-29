@@ -1,7 +1,119 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
-import type { ResumeData, ResumeEducation, ResumeExperience, ResumeProject } from './platform.types';
+import type {
+  ResumeAccent,
+  ResumeCertificate,
+  ResumeData,
+  ResumeEducation,
+  ResumeExperience,
+  ResumeProject,
+  ResumeSupportingDocument,
+} from './platform.types';
 
 export const RESUME_STORAGE_KEY = 'lru_resume_draft';
+
+export interface ResumeAccentTheme {
+  id: ResumeAccent;
+  label: string;
+  sheet: string;
+  band: string;
+  heading: string;
+  headingBorder: string;
+  role: string;
+  chip: string;
+  bullet: string;
+  swatch: string;
+}
+
+// Full class strings (never interpolated) so Tailwind can see every variant.
+export const RESUME_ACCENTS: Record<ResumeAccent, ResumeAccentTheme> = {
+  ocean: {
+    id: 'ocean',
+    label: 'โอเชียนบลู',
+    sheet: 'bg-[#f8fbff]',
+    band: 'from-blue-600 via-sky-500 to-cyan-400',
+    heading: 'text-blue-700',
+    headingBorder: 'border-blue-200',
+    role: 'text-blue-700',
+    chip: 'border-blue-100 bg-blue-50 text-blue-700',
+    bullet: 'bg-blue-500',
+    swatch: 'bg-gradient-to-br from-blue-600 to-cyan-400',
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'เอเมอรัลด์',
+    sheet: 'bg-[#f7fdf9]',
+    band: 'from-emerald-600 via-teal-500 to-lime-400',
+    heading: 'text-emerald-700',
+    headingBorder: 'border-emerald-200',
+    role: 'text-emerald-700',
+    chip: 'border-emerald-100 bg-emerald-50 text-emerald-700',
+    bullet: 'bg-emerald-500',
+    swatch: 'bg-gradient-to-br from-emerald-600 to-lime-400',
+  },
+  violet: {
+    id: 'violet',
+    label: 'ไวโอเลต',
+    sheet: 'bg-[#fbf9ff]',
+    band: 'from-violet-600 via-purple-500 to-fuchsia-400',
+    heading: 'text-violet-700',
+    headingBorder: 'border-violet-200',
+    role: 'text-violet-700',
+    chip: 'border-violet-100 bg-violet-50 text-violet-700',
+    bullet: 'bg-violet-500',
+    swatch: 'bg-gradient-to-br from-violet-600 to-fuchsia-400',
+  },
+  amber: {
+    id: 'amber',
+    label: 'แอมเบอร์',
+    sheet: 'bg-[#fffcf5]',
+    band: 'from-amber-500 via-orange-500 to-yellow-400',
+    heading: 'text-amber-700',
+    headingBorder: 'border-amber-200',
+    role: 'text-amber-700',
+    chip: 'border-amber-100 bg-amber-50 text-amber-800',
+    bullet: 'bg-amber-500',
+    swatch: 'bg-gradient-to-br from-amber-500 to-yellow-400',
+  },
+  rose: {
+    id: 'rose',
+    label: 'โรส',
+    sheet: 'bg-[#fff9fa]',
+    band: 'from-rose-600 via-pink-500 to-orange-300',
+    heading: 'text-rose-700',
+    headingBorder: 'border-rose-200',
+    role: 'text-rose-700',
+    chip: 'border-rose-100 bg-rose-50 text-rose-700',
+    bullet: 'bg-rose-500',
+    swatch: 'bg-gradient-to-br from-rose-600 to-orange-300',
+  },
+  graphite: {
+    id: 'graphite',
+    label: 'แกรไฟต์',
+    sheet: 'bg-[#f9fafb]',
+    band: 'from-slate-800 via-slate-700 to-slate-500',
+    heading: 'text-slate-800',
+    headingBorder: 'border-slate-300',
+    role: 'text-slate-700',
+    chip: 'border-slate-200 bg-slate-100 text-slate-700',
+    bullet: 'bg-slate-600',
+    swatch: 'bg-gradient-to-br from-slate-800 to-slate-500',
+  },
+};
+
+export const RESUME_ACCENT_OPTIONS = Object.values(RESUME_ACCENTS);
+
+export function normalizeAccent(value: unknown): ResumeAccent {
+  return typeof value === 'string' && value in RESUME_ACCENTS
+    ? (value as ResumeAccent)
+    : 'ocean';
+}
+
+export function formatCertificate(item: ResumeCertificate): string {
+  const name = item.name.trim();
+  const issuer = item.issuer.trim();
+  const date = item.date.trim();
+  return [name, issuer, date ? `(${date})` : ''].filter(Boolean).join(' · ');
+}
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -25,6 +137,10 @@ export function emptyResume(overrides: Partial<ResumeData> = {}): ResumeData {
     education: [],
     projects: [],
     certifications: [],
+    accent: 'ocean',
+    certificateItems: [],
+    documents: [],
+    documentSharing: { certificates: false, projects: false, militaryExemption: false },
     ...overrides,
   };
 }
@@ -75,8 +191,56 @@ function normalizeProjects(value: unknown): ResumeProject[] {
     }));
 }
 
+function normalizeCertificateItems(value: unknown, legacy: unknown): ResumeCertificate[] {
+  if (Array.isArray(value) && value.length > 0) {
+    return value
+      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+      .slice(0, 20)
+      .map((item) => ({
+        id: text(item.id, 80) || newId(),
+        name: text(item.name ?? item.title, 200),
+        issuer: text(item.issuer, 200),
+        date: text(item.date, 60),
+        documented: item.documented === true,
+      }))
+      .filter((item) => item.name.length > 0);
+  }
+  const legacyList = Array.isArray(legacy)
+    ? legacy.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean)
+    : [];
+  return legacyList.slice(0, 20).map((name) => ({
+    id: newId(),
+    name,
+    issuer: '',
+    date: '',
+    documented: false,
+  }));
+}
+
+function normalizeDocuments(value: unknown): ResumeSupportingDocument[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .map((item) => ({
+      id: text(item.id, 80) || newId(),
+      title: text(item.title, 200),
+      url: text(item.url, 800),
+      category: text(item.category, 80),
+      fileType: text(item.fileType, 80),
+    }))
+    .filter((item) => item.title.length > 0 && /^https?:\/\//i.test(item.url))
+    .slice(0, 8);
+}
+
 export function normalizeResume(value: unknown): ResumeData {
   const data = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const rawCertifications = Array.isArray(data.certifications)
+    ? data.certifications.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean).slice(0, 20)
+    : [];
+  const certificateItems = normalizeCertificateItems(data.certificateItems, data.certifications);
+  const sharingRaw = (typeof data.documentSharing === 'object' && data.documentSharing !== null
+    ? data.documentSharing
+    : {}) as Record<string, unknown>;
   return emptyResume({
     fullName: text(data.fullName, 120),
     headline: text(data.headline, 160),
@@ -92,10 +256,52 @@ export function normalizeResume(value: unknown): ResumeData {
     experiences: normalizeExperiences(data.experiences),
     education: normalizeEducation(data.education),
     projects: normalizeProjects(data.projects),
-    certifications: Array.isArray(data.certifications)
-      ? data.certifications.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean).slice(0, 20)
-      : [],
+    // Keep both shapes in sync: structured items drive the editor, the flat
+    // string list keeps previews, analytics and older saved resumes working.
+    certifications: rawCertifications.length > 0
+      ? rawCertifications
+      : certificateItems.map(formatCertificate).filter(Boolean),
+    accent: normalizeAccent(data.accent),
+    certificateItems,
+    documents: normalizeDocuments(data.documents),
+    documentSharing: {
+      certificates: sharingRaw.certificates === true,
+      projects: sharingRaw.projects === true,
+      militaryExemption: sharingRaw.militaryExemption === true,
+    },
   });
+}
+
+const PRIVATE_DOCUMENT_RE = /กยศ|student\s*loan|บัตรประชาชน|citizen\s*id|\bid\s*card\b|ใบขับขี่|passport|หนังสือเดินทาง/i;
+const MILITARY_DOCUMENT_RE = /ทหาร|เกณฑ์|military|exempt|ยกเว้น/i;
+const CERTIFICATE_DOCUMENT_RE = /เกียรติบัตร|ใบรับรอง|certificate|certification|รางวัล|award/i;
+const PROJECT_DOCUMENT_RE = /ผลงาน|โปรเจกต์|project|portfolio|โครงงาน|ชิ้นงาน/i;
+
+/** Private documents are never exposed on the public QR resume. */
+export function isPrivateSupportingDocument(doc: ResumeSupportingDocument): boolean {
+  return PRIVATE_DOCUMENT_RE.test(`${doc.category} ${doc.title}`);
+}
+
+/**
+ * Build the public version of a resume: only owner-approved supporting
+ * documents are embedded, and private categories (กยศ./ID card) are removed
+ * even if the owner accidentally toggled a group on.
+ */
+export function publicResumeData(resume: ResumeData): ResumeData {
+  const sharing = resume.documentSharing ?? {
+    certificates: false,
+    projects: false,
+    militaryExemption: false,
+  };
+  const documents = (resume.documents ?? []).filter((doc) => {
+    if (isPrivateSupportingDocument(doc)) return false;
+    const hay = `${doc.category} ${doc.title}`;
+    if (MILITARY_DOCUMENT_RE.test(hay)) return sharing.militaryExemption;
+    if (CERTIFICATE_DOCUMENT_RE.test(hay)) return sharing.certificates;
+    if (PROJECT_DOCUMENT_RE.test(hay)) return sharing.projects;
+    return false;
+  });
+  return { ...resume, documents: documents.slice(0, 6) };
 }
 
 export function loadResumeDraft(): ResumeData | null {

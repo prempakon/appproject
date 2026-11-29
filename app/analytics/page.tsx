@@ -5,34 +5,155 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import RadarChart from '../components/RadarChart';
 import { loadJobBoard } from '../../lib/jobs';
-import { rankJobs, matchTone } from '../../lib/jobMatching';
+import { rankJobs, matchTone, uniqueSkills } from '../../lib/jobMatching';
 import { loadResumeDraft } from '../../lib/resume';
-import { careerLabel } from '../../lib/careers';
+import { careerLabel, CAREER_OPTIONS } from '../../lib/careers';
 import {
-  buildCareerReadiness,
   buildScoreSnapshot,
   buildSkillFrequency,
   collectUserSkills,
   readinessSummary,
   type AnalysisLike,
 } from '../../lib/careerAnalytics';
-import type { ResumeData, ScoreDimensions } from '../../lib/platform.types';
+import type { Job, ResumeData, ScoreDimensions } from '../../lib/platform.types';
 import type { MyAnalysisRow } from '../../lib/profiles';
 
 const RADAR_LABELS = [
   'ทักษะเทคนิค',
   'ทักษะทั่วไป',
   'การบริหารจัดการ',
-  'ความแม่นยำ',
+  'ความแม่นยำของข้อมูล',
   'การสื่อสาร',
   'ความคิดสร้างสรรค์',
 ];
+
+// Bilingual keyword aliases per career track — used to measure skill overlap
+// (Thai + English terms) against the user's analyzed skills and live postings.
+const TRACK_ALIASES: Record<string, string[]> = {
+  'Software Engineer': ['วิศวกรซอฟต์แวร์', 'ซอฟต์แวร์', 'software', 'developer', 'frontend', 'backend', 'full stack', 'programmer', 'coding'],
+  'Data Scientist': ['นักวิทยาศาสตร์ข้อมูล', 'วิทยาศาสตร์ข้อมูล', 'data scientist', 'data analyst', 'analytics', 'machine learning', 'data'],
+  'UX Designer': ['นักออกแบบประสบการณ์ผู้ใช้', 'ux', 'ui', 'ux designer', 'experience design', 'product designer'],
+  'Cybersecurity Analyst': ['นักวิเคราะห์ความมั่นคงปลอดภัยไซเบอร์', 'ไซเบอร์', 'cybersecurity', 'security analyst', 'infosec', 'network security'],
+  'Marketing Strategist': ['นักกลยุทธ์การตลาด', 'การตลาด', 'marketing', 'strategist', 'brand', 'marketing strategy'],
+  'Finance Analyst': ['นักวิเคราะห์การเงิน', 'การเงิน', 'finance', 'financial analyst', 'financial'],
+  'Accountant': ['นักบัญชี', 'บัญชี', 'accountant', 'accounting', 'audit', 'bookkeeping'],
+  'Teacher': ['ครู', 'อาจารย์', 'teacher', 'lecturer', 'education', 'teaching', 'lesson'],
+  'Nurse': ['พยาบาล', 'nurse', 'nursing', 'patient care', 'ward'],
+  'Healthcare Specialist': ['บุคลากรสายสุขภาพ', 'สุขภาพ', 'health', 'medical', 'hospital', 'clinic', 'pharmacy'],
+  'Graphic Designer': ['นักออกแบบกราฟิก', 'กราฟิก', 'graphic design', 'ออกแบบ', 'illustrator', 'photoshop', 'branding'],
+  'Hospitality Specialist': ['งานบริการ', 'ท่องเที่ยว', 'hospitality', 'hotel', 'tourism', 'restaurant', 'chef'],
+  'Civil Engineer': ['วิศวกรโยธา', 'โยธา', 'civil engineer', 'construction', 'โครงสร้าง'],
+  'Mechanical Engineer': ['วิศวกรเครื่องกล', 'เครื่องกล', 'mechanical engineer', 'machinery'],
+  'Digital Marketer': ['นักการตลาดดิจิทัล', 'digital marketing', 'การตลาดดิจิทัล', 'seo', 'social media', 'content'],
+  'Human Resources': ['ทรัพยากรบุคคล', 'hr', 'human resources', 'recruitment', 'personnel'],
+  'Logistics Specialist': ['โลจิสติกส์', 'logistics', 'supply chain', 'คลังสินค้า', 'shipping', 'warehouse'],
+};
+
+// --- Defensive extraction helpers -----------------------------------------
+// analysis_results rows can carry skills/scores either as top-level columns
+// or nested inside JSON payloads (result/analysis/data/breakdown), and skill
+// entries may be plain strings or { name | skill | title } objects.
+
+const asStringArray = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        for (const key of ['name', 'skill', 'title', 'label'] as const) {
+          const v = rec[key];
+          if (typeof v === 'string' && v.trim()) return v;
+        }
+      }
+      return '';
+    })
+    .filter((s): s is string => s.trim() !== '');
+};
+
+const NESTED_PAYLOAD_KEYS = ['result', 'analysis', 'data', 'breakdown', 'payload'] as const;
+
+const extractRowSkills = (row: MyAnalysisRow): string[] => {
+  const raw = row as unknown as Record<string, unknown>;
+  const direct = [...asStringArray(raw.skills), ...asStringArray(raw.detected_skills)];
+  const nested = NESTED_PAYLOAD_KEYS.flatMap((key) => {
+    const container = raw[key];
+    if (!container || typeof container !== 'object') return [];
+    const rec = container as Record<string, unknown>;
+    return [...asStringArray(rec.skills), ...asStringArray(rec.detected_skills)];
+  });
+  return [...direct, ...nested];
+};
+
+const extractRadarScores = (row: MyAnalysisRow): Partial<ScoreDimensions> | null => {
+  const raw = row as unknown as Record<string, unknown>;
+  const candidates: unknown[] = [raw.radar_scores, raw.scores];
+  for (const key of NESTED_PAYLOAD_KEYS) {
+    const container = raw[key];
+    if (!container || typeof container !== 'object') continue;
+    const rec = container as Record<string, unknown>;
+    candidates.push(rec.radar_scores, rec.scores);
+  }
+  for (const candidate of candidates) {
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const rec = candidate as Record<string, unknown>;
+      if (['technical', 'soft', 'management', 'accuracy', 'communication', 'creativity'].some((k) => typeof rec[k] === 'number')) {
+        return rec as Partial<ScoreDimensions>;
+      }
+    }
+  }
+  return null;
+};
+
+// job_search_cache.jobs_payload may be a direct array or wrap items under
+// results / jobs_results / items.
+const extractPayloadItems = (payload: unknown): Record<string, unknown>[] => {
+  const items: Record<string, unknown>[] = [];
+  const pushItems = (value: unknown) => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) {
+      if (item && typeof item === 'object') items.push(item as Record<string, unknown>);
+    }
+  };
+  if (Array.isArray(payload)) {
+    pushItems(payload);
+  } else if (payload && typeof payload === 'object') {
+    const rec = payload as Record<string, unknown>;
+    for (const key of ['results', 'jobs_results', 'items', 'jobs'] as const) {
+      pushItems(rec[key]);
+    }
+  }
+  return items;
+};
+
+const apiJobToJob = (item: Record<string, unknown>, idx: number): Job => {
+  const workMode = item.work_mode;
+  const company = item.company && typeof item.company === 'object' ? (item.company as Job['company']) : null;
+  return {
+    id: typeof item.id === 'string' ? item.id : `api-${idx}`,
+    company_id: typeof item.company_id === 'string' ? item.company_id : '',
+    title: typeof item.title === 'string' ? item.title : '',
+    description: typeof item.description === 'string' ? item.description : '',
+    location: typeof item.location === 'string' ? item.location : '',
+    work_mode: workMode === 'remote' || workMode === 'hybrid' ? workMode : 'onsite',
+    employment_type: typeof item.employment_type === 'string' ? item.employment_type : '',
+    required_skills: asStringArray(item.required_skills),
+    nice_to_have: asStringArray(item.nice_to_have),
+    career_en: typeof item.career_en === 'string' ? item.career_en : null,
+    salary_range: typeof item.salary_range === 'string' ? item.salary_range : null,
+    apply_url: typeof item.apply_url === 'string' ? item.apply_url : null,
+    is_active: item.is_active !== false,
+    source: 'live-api',
+    company,
+  };
+};
 
 export default function AnalyticsPage() {
   const router = useRouter();
   const [analyses, setAnalyses] = useState<MyAnalysisRow[]>([]);
   const [resume, setResume] = useState<ResumeData | null>(null);
   const [jobs, setJobs] = useState<Awaited<ReturnType<typeof loadJobBoard>>['jobs']>([]);
+  const [cachedJobs, setCachedJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState(false);
   const [scoreMode, setScoreMode] = useState<'latest' | 'peak'>('latest');
@@ -45,18 +166,18 @@ export default function AnalyticsPage() {
       try {
         const { getSessionUser } = await import('../../lib/auth');
         const user = await getSessionUser();
-        if (!user) {
+        if (!cancelled && !user) {
           router.push('/login?redirect=' + window.location.pathname);
         }
       } catch {
-        router.push('/login');
+        if (!cancelled) router.push('/login');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,11 +200,100 @@ export default function AnalyticsPage() {
       }
 
       const board = await loadJobBoard();
+
+      // Cached SerpApi postings from job_search_cache — mapped to pseudo-Job
+      // rows so readiness and % match can score them exactly like DB jobs.
+      // Never throws on failure.
+      const cached: Job[] = [];
+      try {
+        const { supabase } = await import('../../lib/supabaseClient');
+        const { data: cacheRows, error: cacheError } = await supabase
+          .from('job_search_cache')
+          .select('jobs_payload')
+          .order('updated_at', { ascending: false })
+          .limit(50);
+        if (!cacheError && Array.isArray(cacheRows)) {
+          let cacheIdx = 0;
+          for (const row of cacheRows) {
+            const payload = (row as { jobs_payload?: unknown }).jobs_payload;
+            for (const item of extractPayloadItems(payload)) {
+              const title = typeof item.title === 'string' ? item.title.trim() : '';
+              if (!title || cached.length >= 150) continue;
+              const company = typeof item.company === 'string' ? item.company.trim() : '';
+              const location = typeof item.location === 'string' ? item.location.trim() : '';
+              const description = typeof item.description === 'string' ? item.description : '';
+              const employmentType = typeof item.employment_type === 'string' ? item.employment_type : '';
+              cached.push({
+                id: `cache-${cacheIdx++}`,
+                company_id: '',
+                title,
+                description: `${company} ${description}`.trim(),
+                responsibilities: [],
+                location: location || 'ไม่ระบุพื้นที่',
+                work_mode: 'onsite',
+                employment_type: employmentType,
+                required_skills: [],
+                nice_to_have: [],
+                career_en: null,
+                salary_range: null,
+                apply_url: null,
+                is_active: true,
+                source: 'live-api',
+                company: company
+                  ? { id: '', name: company, industry: '', location: '', website: null, description: '' }
+                  : null,
+              });
+            }
+          }
+        }
+      } catch {
+        // Table missing or Supabase offline — readiness falls back to skill-only scoring.
+      }
+
+      // Guaranteed non-empty comparison pool: when both `jobs` and
+      // `job_search_cache` are empty (fresh DB / RLS), ask /api/jobs for live
+      // postings around the user's recommended role so the readiness metrics
+      // still reflect the real market whenever user data exists.
+      const hasUserData = rows.length > 0 || (draft?.skills?.length ?? 0) > 0 || Boolean(draft?.headline?.trim());
+      if (board.jobs.length === 0 && cached.length === 0 && hasUserData) {
+        try {
+          const latestRow = rows[0];
+          const roleHint =
+            latestRow?.recommended_role ??
+            latestRow?.career ??
+            latestRow?.career_en ??
+            draft?.headline ??
+            '';
+          const skillHint = [
+            ...(latestRow?.skills ?? []),
+            ...(draft?.skills ?? []),
+          ]
+            .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+            .slice(0, 12)
+            .join(',');
+          const params = new URLSearchParams();
+          if (roleHint.trim()) params.set('role', roleHint.trim().slice(0, 120));
+          if (skillHint) params.set('matchSkills', skillHint);
+          const res = await fetch(`/api/jobs?${params.toString()}`);
+          if (res.ok) {
+            const body = (await res.json()) as { jobs?: unknown };
+            const apiItems = Array.isArray(body.jobs) ? (body.jobs as Record<string, unknown>[]) : [];
+            apiItems.slice(0, 60).forEach((item, idx) => {
+              const job = apiJobToJob(item, idx);
+              if (job.title) cached.push(job);
+            });
+          }
+        } catch {
+          // Live jobs API unavailable — metrics stay skill-only.
+        }
+      }
+
       if (cancelled) return;
 
       setAnalyses(rows);
       setResume(draft);
       setJobs(board.jobs);
+      setCachedJobs(cached);
       setSignedIn(hasUser);
       setLoading(false);
     })();
@@ -93,36 +303,146 @@ export default function AnalyticsPage() {
     };
   }, []);
 
-  const skills = useMemo(
-    () => collectUserSkills(analyses as unknown as AnalysisLike[], resume),
-    [analyses, resume],
+  // Normalize rows once: pull skills + 6-axis scores out of every supported
+  // shape (top-level columns or nested result/analysis/data/breakdown JSON,
+  // string[] or {name|skill|title}[] entries) so downstream helpers always
+  // see the full detected profile.
+  const normalizedAnalyses = useMemo<AnalysisLike[]>(
+    () =>
+      analyses.map((row) => ({
+        skills: extractRowSkills(row),
+        career: row.career,
+        career_en: row.career_en,
+        technical: row.technical ?? 0,
+        soft: row.soft ?? 0,
+        management: row.management ?? 0,
+        accuracy: row.accuracy ?? 0,
+        radar_scores: extractRadarScores(row) ?? row.radar_scores,
+      })),
+    [analyses],
   );
+
+  // Combined skill set: every detected skill across analysis history + resume
+  // skills + the AI-recommended role/keywords, so a completed analysis always
+  // yields an active profile even when the resume form's skills array is empty.
+  const skills = useMemo(() => {
+    const latest = analyses[0];
+    return uniqueSkills(
+      collectUserSkills(normalizedAnalyses, resume, [
+        ...normalizedAnalyses.flatMap((a) => a.skills),
+        latest?.recommended_role ?? '',
+        latest?.career ?? '',
+        ...(latest?.job_keywords ?? []),
+      ]),
+    );
+  }, [normalizedAnalyses, analyses, resume]);
 
   const snapshot = useMemo(
-    () => buildScoreSnapshot(analyses as unknown as AnalysisLike[], resume),
-    [analyses, resume],
+    () => buildScoreSnapshot(normalizedAnalyses, resume),
+    [normalizedAnalyses, resume],
   );
 
+  // Unique postings across both `jobs` and `job_search_cache`, deduped by
+  // title+company so cached duplicates of DB rows don't double-count.
+  const allJobs = useMemo(() => {
+    const seen = new Set<string>();
+    return [...jobs, ...cachedJobs].filter((job) => {
+      const key = `${job.title}|${job.company?.name ?? ''}`.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [jobs, cachedJobs]);
+
   const matches = useMemo(
-    () => rankJobs(jobs, { userSkills: skills, preferredCareer: snapshot.careerEn, preferredLocation: resume?.location ?? '' }),
-    [jobs, skills, snapshot.careerEn, resume],
+    () => rankJobs(allJobs, { userSkills: skills, preferredCareer: snapshot.careerEn, preferredLocation: resume?.location ?? '' }),
+    [allJobs, skills, snapshot.careerEn, resume],
   );
 
   const summary = useMemo(() => readinessSummary(matches), [matches]);
-  const readiness = useMemo(() => buildCareerReadiness(matches), [matches]);
+
+  // Career readiness = 70% skill/portfolio overlap + 30% live market match.
+  // Skill overlap is measured against bilingual aliases so every track scores
+  // from real portfolio data even when no cached job postings exist yet.
+  const readiness = useMemo(() => {
+    const latest = analyses[0];
+    const userBits = [
+      ...skills,
+      snapshot.career ?? '',
+      snapshot.careerEn ?? '',
+      latest?.recommended_role ?? '',
+      latest?.career ?? '',
+      latest?.career_en ?? '',
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    const market = [
+      ...jobs.map((job) => ({
+        text: `${job.title} ${job.description ?? ''} ${job.company?.name ?? ''} ${job.location ?? ''}`.toLowerCase(),
+        careerEn: job.career_en ?? null,
+      })),
+      ...cachedJobs.map((job) => ({
+        text: `${job.title} ${job.description ?? ''} ${job.company?.name ?? ''} ${job.location ?? ''}`.toLowerCase(),
+        careerEn: job.career_en ?? null,
+      })),
+    ];
+
+    const tracks: { key: string; label: string; aliases: string[] }[] = CAREER_OPTIONS.map((c) => ({
+      key: c.value,
+      label: c.label,
+      aliases: TRACK_ALIASES[c.value] ?? [c.label, c.value],
+    }));
+
+    // Dynamic track for the AI-recommended role when it isn't a fixed option.
+    const dynRole = (latest?.recommended_role ?? latest?.career ?? '').trim();
+    if (dynRole && !tracks.some((t) => t.key === dynRole || t.label === dynRole)) {
+      const dynAliases = [
+        dynRole,
+        latest?.career_en ?? '',
+        latest?.career ?? '',
+        ...(latest?.job_keywords ?? []).slice(0, 4),
+      ].filter((v, i, arr) => v.trim() !== '' && arr.findIndex((x) => x.trim().toLowerCase() === v.trim().toLowerCase()) === i);
+      tracks.push({ key: `role:${dynRole}`, label: dynRole, aliases: dynAliases });
+    }
+
+    return tracks
+      .map((track) => {
+        const hits = track.aliases.filter((a) => a.trim() !== '' && userBits.includes(a.trim().toLowerCase()));
+        const overlap = track.aliases.length
+          ? Math.min(100, Math.round((hits.length / Math.min(4, track.aliases.length)) * 100))
+          : 0;
+        const careerHit =
+          snapshot.careerEn === track.key ||
+          (snapshot.career !== null && snapshot.career === track.label) ||
+          (latest?.career_en ?? '').toLowerCase() === track.key.toLowerCase();
+        const skillScore = careerHit ? Math.max(overlap, 70) : overlap;
+
+        const related = market.filter(
+          (m) =>
+            (m.careerEn !== null && m.careerEn === track.key) ||
+            track.aliases.some((a) => a.trim() !== '' && m.text.includes(a.trim().toLowerCase())),
+        );
+        const jobCount = related.length;
+        const marketScore = jobCount === 0 ? 0 : Math.min(100, 25 + jobCount * 12);
+        const value = Math.round(skillScore * 0.7 + marketScore * 0.3);
+        return { career: track.key, label: track.label, value, jobCount, skillScore };
+      })
+      .sort((a, b) => b.value - a.value || b.jobCount - a.jobCount);
+  }, [analyses, skills, snapshot, jobs, cachedJobs]);
   const frequency = useMemo(
-    () => buildSkillFrequency(analyses as unknown as AnalysisLike[], resume),
-    [analyses, resume],
+    () => buildSkillFrequency(normalizedAnalyses, resume),
+    [normalizedAnalyses, resume],
   );
 
   // Peak-per-axis mode: max score each dimension ever reached across analysis
   // history, so repeated runs never drag the radar down through averaging.
   const peakDims = useMemo<ScoreDimensions | null>(() => {
-    if (analyses.length === 0) return null;
+    if (normalizedAnalyses.length === 0) return null;
     const axes = ['technical', 'soft', 'management', 'accuracy', 'communication', 'creativity'] as const;
     const out = {} as Record<(typeof axes)[number], number>;
     for (const axis of axes) out[axis] = 0;
-    for (const row of analyses) {
+    for (const row of normalizedAnalyses) {
       const r = row.radar_scores;
       for (const axis of axes) {
         const n = typeof r?.[axis] === 'number' ? (r?.[axis] as number) : NaN;
@@ -132,7 +452,7 @@ export default function AnalyticsPage() {
       }
     }
     return out;
-  }, [analyses]);
+  }, [normalizedAnalyses]);
 
   const activeDims: ScoreDimensions =
     scoreMode === 'peak' && peakDims ? peakDims : snapshot;
@@ -149,13 +469,53 @@ export default function AnalyticsPage() {
   const hasData = Boolean(latestAnalysis || resume);
   const maxFrequency = frequency[0]?.count ?? 1;
 
+  // ทักษะที่ควรเสริม — competency axes scoring <60 plus skill gaps found in the
+  // top job matches and track terms the profile doesn't evidence yet.
+  const improveSkills = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const push = (value: string) => {
+      const clean = value.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+
+    const axes: { key: keyof ScoreDimensions; label: string }[] = [
+      { key: 'technical', label: 'ทักษะเทคนิค' },
+      { key: 'soft', label: 'ทักษะทั่วไป' },
+      { key: 'management', label: 'การบริหารจัดการ' },
+      { key: 'accuracy', label: 'ความแม่นยำของข้อมูล' },
+      { key: 'communication', label: 'การสื่อสาร' },
+      { key: 'creativity', label: 'ความคิดสร้างสรรค์' },
+    ];
+    axes.forEach((axis) => {
+      if ((activeDims[axis.key] ?? 0) < 60) push(axis.label);
+    });
+
+    matches.slice(0, 5).forEach((match) => match.missingSkills.slice(0, 2).forEach(push));
+
+    // Track terms expected for the recommended career that aren't evidenced
+    // by the combined skill list yet.
+    const trackKey = snapshot.careerEn ?? latestAnalysis?.career_en ?? null;
+    const aliases = trackKey ? (TRACK_ALIASES[trackKey] ?? []) : [];
+    const have = skills.join(' ').toLowerCase();
+    aliases
+      .filter((alias) => alias.trim().length >= 4 && !have.includes(alias.trim().toLowerCase()))
+      .slice(0, 3)
+      .forEach(push);
+
+    return out.slice(0, 8);
+  }, [activeDims, matches, snapshot.careerEn, latestAnalysis, skills]);
+
   const statCards = [
-    { label: 'คะแนนทักษะเทคนิค', value: activeDims.technical, tone: 'bg-blue-500' },
-    { label: 'คะแนนทักษะทั่วไป', value: activeDims.soft, tone: 'bg-violet-500' },
-    { label: 'คะแนนการบริหารจัดการ', value: activeDims.management, tone: 'bg-indigo-500' },
-    { label: 'ความน่าเชื่อถือของข้อมูล', value: activeDims.accuracy, tone: 'bg-emerald-500' },
-    { label: 'คะแนนการสื่อสาร', value: activeDims.communication, tone: 'bg-amber-500' },
-    { label: 'คะแนนความคิดสร้างสรรค์', value: activeDims.creativity, tone: 'bg-purple-500' },
+    { label: 'คะแนนทักษะเทคนิค', desc: 'ความรู้และความชำนาญเฉพาะทางที่ใช้ปฏิบัติงานในสายอาชีพ', value: activeDims.technical, tone: 'bg-blue-500' },
+    { label: 'คะแนนทักษะทั่วไป', desc: 'การปรับตัว การเรียนรู้สิ่งใหม่ และการทำงานร่วมกับผู้อื่น', value: activeDims.soft, tone: 'bg-violet-500' },
+    { label: 'คะแนนการบริหารจัดการ', desc: 'การวางแผน บริหารเวลา และควบคุมงานหรือทีมให้สำเร็จ', value: activeDims.management, tone: 'bg-indigo-500' },
+    { label: 'ความน่าเชื่อถือของข้อมูล', desc: 'ความถูกต้อง ครบถ้วน และความน่าเชื่อถือของเอกสารหลักฐาน', value: activeDims.accuracy, tone: 'bg-emerald-500' },
+    { label: 'คะแนนการสื่อสาร', desc: 'การเรียบเรียง อธิบาย และนำเสนอผลงานให้เข้าใจชัดเจน', value: activeDims.communication, tone: 'bg-amber-500' },
+    { label: 'คะแนนความคิดสร้างสรรค์', desc: 'การคิดริเริ่ม ออกแบบ และแก้ปัญหาในมุมมองใหม่', value: activeDims.creativity, tone: 'bg-purple-500' },
   ];
 
   return (
@@ -247,6 +607,13 @@ export default function AnalyticsPage() {
                 ))}
               </div>
             )}
+            {analyses.length > 0 && (
+              <p className="mt-2 text-xs text-slate-500">
+                {scoreMode === 'peak'
+                  ? 'รวมคะแนนสูงสุดที่เคยทำได้ในแต่ละด้านจากประวัติการวิเคราะห์ทั้งหมด'
+                  : 'แสดงผลคะแนนจากการวิเคราะห์พอร์ตโฟลิโอครั้งล่าสุด'}
+              </p>
+            )}
 
             <div className="mt-4 grid items-center gap-6 md:grid-cols-[280px_minmax(0,1fr)]">
               <div className="mx-auto w-full max-w-[320px]">
@@ -259,6 +626,7 @@ export default function AnalyticsPage() {
                       <span className="text-slate-600">{stat.label}</span>
                       <span className="text-slate-900">{stat.value}%</span>
                     </div>
+                    <p className="mb-2 mt-0.5 text-xs text-slate-500">{stat.desc}</p>
                     <div className="h-2 rounded-full bg-slate-100">
                       <div className={`h-2 rounded-full ${stat.tone}`} style={{ width: `${Math.max(0, Math.min(100, stat.value))}%` }} />
                     </div>
@@ -311,9 +679,9 @@ export default function AnalyticsPage() {
 
             <div className="mt-4">
               <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">ทักษะที่ควรเสริม</p>
-              {summary.topMatch && summary.topMatch.missingSkills.length > 0 ? (
+              {improveSkills.length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {summary.topMatch.missingSkills.slice(0, 6).map((skill) => (
+                  {improveSkills.map((skill) => (
                     <span key={skill} className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-800">
                       {skill}
                     </span>
@@ -321,7 +689,7 @@ export default function AnalyticsPage() {
                 </div>
               ) : (
                 <p className="mt-1.5 text-xs font-bold text-slate-400">
-                  {summary.topMatch ? 'ไม่มีช่องว่างทักษะที่สำคัญ' : 'เพิ่มทักษะเพื่อดูคำแนะนำ'}
+                  {latestAnalysis ? 'ไม่มีช่องว่างทักษะสำคัญจากข้อมูลล่าสุด' : 'เพิ่มทักษะเพื่อดูคำแนะนำ'}
                 </p>
               )}
             </div>
@@ -331,7 +699,7 @@ export default function AnalyticsPage() {
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)]">
             <h2 className="text-lg font-black text-slate-900">ความพร้อมรายสายอาชีพ</h2>
-            <p className="mt-1 text-xs font-medium text-slate-500">คะแนนเฉลี่ยจากการจับคู่งานในแต่ละสายงาน</p>
+            <p className="mt-1 text-xs font-medium text-slate-500">รวมความพร้อมทักษะจากพอร์ต (70%) กับตำแหน่งงานที่เปิดรับจริง (30%) เรียงจากสูงไปต่ำ</p>
 
             <div className="mt-5 space-y-4">
               {readiness.map((item) => (
@@ -349,7 +717,9 @@ export default function AnalyticsPage() {
                     />
                   </div>
                   <p className="mt-1 text-[10px] font-bold text-slate-400">
-                    {item.jobCount > 0 ? `${item.jobCount} ตำแหน่งที่เกี่ยวข้อง` : 'ยังไม่มีตำแหน่งงานในสายนี้'}
+                    {item.jobCount > 0
+                      ? `พบ ${item.jobCount} ตำแหน่งงานที่ตรงกัน • ทักษะตรง ${item.skillScore}%`
+                      : 'ประเมินจากทักษะในพอร์ตของคุณ (ยังไม่มีประกาศงานในแคช)'}
                   </p>
                 </div>
               ))}

@@ -62,6 +62,34 @@ export interface ResumeProject {
   link: string;
 }
 
+/** A4 accent theme ids (never plain white — always a subtle tinted sheet). */
+export type ResumeAccent = 'ocean' | 'emerald' | 'violet' | 'amber' | 'rose' | 'graphite';
+
+/** Structured certificate — optional, mapped back into `certifications` for compatibility. */
+export interface ResumeCertificate {
+  id: string;
+  name: string;
+  issuer: string;
+  date: string;
+  /** false = self-declared skill/course with no uploaded document yet. */
+  documented: boolean;
+}
+
+/** A portfolio document the owner can expose on the public QR resume. */
+export interface ResumeSupportingDocument {
+  id: string;
+  title: string;
+  url: string;
+  category: string;
+  fileType: string;
+}
+
+export interface ResumeDocumentSharing {
+  certificates: boolean;
+  projects: boolean;
+  militaryExemption: boolean;
+}
+
 export interface ResumeData {
   fullName: string;
   headline: string;
@@ -76,6 +104,14 @@ export interface ResumeData {
   education: ResumeEducation[];
   projects: ResumeProject[];
   certifications: string[];
+  /** A4 accent colour theme. */
+  accent?: ResumeAccent;
+  /** Structured certificate list (name/issuer/date/documented). */
+  certificateItems?: ResumeCertificate[];
+  /** Owner-approved supporting documents embedded for the public viewer. */
+  documents?: ResumeSupportingDocument[];
+  /** Which supporting-document groups the owner allows employers to see. */
+  documentSharing?: ResumeDocumentSharing;
 }
 
 export interface MatchResult {

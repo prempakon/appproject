@@ -525,3 +525,13 @@ Scope: landing page, resume + QR, job matching, and career analytics. **No payme
 - Analytics: `/analytics` radar defaults to latest analysis with `คะแนนล่าสุด (Latest)` / `คะแนนสูงสุดรายด้าน (Peak per Axis)` toggle; `buildSkillFrequency` dedupes skills case-insensitively across history with `พบใน N เอกสาร` evidence badge.
 - Verification: `npx tsc --noEmit` exit 0, `npm run lint` 0 errors (pre-existing warnings only), `npm run build` exit 0.
 - Pending manual step: run both new migrations in Supabase SQL Editor; set `RAPIDAPI_KEY` for live JSearch (fallback links work without it).
+
+### 11.9 Module P completion — Part 1 UX upgrade (2026-11-29)
+
+- **`radar_scores` schema safety:** every `analysis_results` read now uses `.select('*')` (no guessed column names) in `app/main/page.tsx`, `lib/profiles.ts` (`listMyAnalyses`), `app/analytics/page.tsx`, `app/jobs/page.tsx`, `app/api/analyze/route.ts`, and `app/api/jobs/route.ts`. `lib/analysisRows.ts` probes `radar_scores` → `scores` → nested `result_data`/`analysis_data`/`result`/`analysis`. `saveAnalysisReal` in `lib/storage.ts` inserts with graceful degradation (enriched → without `radar_scores` → core columns only), so environments missing optional columns keep working.
+- **Navbar:** confirmed order `หน้าแรก` → `วิเคราะห์พอร์ต` → `จับคู่งาน` → `เรซูเม่` → `วิเคราะห์อาชีพ` on desktop and mobile.
+- **Auth-aware landing:** `app/page.tsx` is a thin server wrapper (keeps metadata) rendering `components/LandingPage.tsx` (client). Signed-in users get `/main`, `/jobs`, `/resume` workspace buttons and a bottom `ผลการวิเคราะห์ทักษะล่าสุด` section (via `listMyAnalyses`, loading skeleton/error/empty states); signed-out users keep the register/login CTA block and footer links. The final CTA is hidden when authenticated.
+- **`/main` inline analysis:** `ผลการวิเคราะห์ทักษะล่าสุด` renders at the top of the content area and updates when history is selected; below it the `วิเคราะห์ผลงานใหม่` trigger shows/hides the upload + gallery panel. PDF download, history drawer, gallery grid, multi-select, floating dock, and move-category modal are unchanged.
+- **Career avatar:** `CareerAvatar` in `components/AnalysisResultView.tsx` replaces the briefcase with role-matched 3D-style SVG characters for Developer, Healthcare, Teacher, Accountant, Designer/Artist, Hospitality, Engineer (Thai/English keyword matching).
+- **Categories:** `lib/portfolio.ts` appends `เอกสาร กยศ.` as the 5th category after the unchanged four; PDF cards show a rose `PDF` badge, icon, title, and upload date in both the main gallery and cloud-file modal.
+- **Verification:** `npx tsc --noEmit` exit 0, `npm run lint` 0 errors, `npm run build` exit 0 (Next.js 16.3.6 / Turbopack, 19 routes).

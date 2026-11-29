@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { radarScoresFromRow } from '@/lib/analysisRows';
+import { sanitizeJobQuery } from '@/lib/jobSearch';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -56,6 +57,7 @@ interface AIResult {
     technical: string | null;
     soft: string | null;
     management: string | null;
+    accuracy: string | null;
     communication: string | null;
     creativity: string | null;
   };
@@ -95,7 +97,7 @@ Synthesize:
 - recommendations: exactly 2 items in Thai, each MUST cite the specific file/fact it responds to (e.g. start the detail with "จาก[ชื่อไฟล์/สิ่งที่เห็น]..."), naming the biggest gap between the evidence and the suggested career and a concrete way to fill it (course/activity). Generic advice with no file reference is forbidden.
 - warnings: one Thai line per IRRELEVANT file as "ชื่อไฟล์: เหตุผล".
 - textWarning: one short Thai sentence if the student's extra text is gibberish/off-topic/empty of useful info (else null). Skills may only use extra text that is study/work/career related.
-- skillNotes: 1-2 Thai sentences per dimension explaining which file/evidence supports it.
+- skillNotes: REQUIRED for ALL 6 dimensions (technical, soft, management, accuracy, communication, creativity). Each value MUST be 1-2 Thai sentences citing the SPECIFIC evidence — reference the attached file by its number ("ไฟล์ที่ 1", "ไฟล์ที่ 3") or exact document title, and state what that file shows (e.g. "ไฟล์ที่ 1 (ใบเซอร์ Python) แสดง..."). Axis-specific evidence to cite: technical = hard/specific skills shown in files; soft = teamwork/soft skills; management = planning/leadership/delivery evidence; accuracy = clarity, completeness and legibility of the uploaded documents themselves; communication = presentation, writing, report or documentation quality in the files; creativity = design, innovation or problem-solving evidence. If a dimension has little/no evidence, say so explicitly and name which files were missing or unclear (e.g. "ไม่พบหลักฐานด้านการสื่อสารในไฟล์ที่ส่งมา"). NEVER output generic dictionary definitions like "ทักษะการสื่อสารและนำเสนอผลงาน" or "ระดับความน่าเชื่อถือของหลักฐานที่ AI ใช้วิเคราะห์" — every note must sound like it was written by someone who actually read THESE files.
 
 Respond with ONLY valid JSON (no markdown, no code fences) in this exact schema:
 {
@@ -119,11 +121,12 @@ Respond with ONLY valid JSON (no markdown, no code fences) in this exact schema:
   "warnings": ["ชื่อไฟล์: เหตุผล"],
   "textWarning": "one short Thai sentence or null",
   "skillNotes": {
-    "technical": "คำอธิบายทักษะเทคนิค",
-    "soft": "คำอธิบายทักษะทั่วไป",
-    "management": "คำอธิบายทักษะบริหาร",
-    "communication": "คำอธิบายทักษะสื่อสาร",
-    "creativity": "คำอธิบายทักษะสร้างสรรค์"
+    "technical": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ที่สนับสนุนทักษะเทคนิค",
+    "soft": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ที่สนับสนุนทักษะทั่วไป",
+    "management": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ที่สนับสนุนการบริหารจัดการ",
+    "accuracy": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ด้านความชัดเจน/ครบถ้วนของเอกสาร",
+    "communication": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ด้านการนำเสนอ/การเขียน/เอกสารประกอบ",
+    "creativity": "หลักฐานจากไฟล์ที่ N/ชื่อไฟล์ ด้านการออกแบบ/นวัตกรรม/การแก้ปัญหา"
   }
 }`;
 
@@ -328,8 +331,14 @@ export async function POST(req: NextRequest) {
       career: typeof parsed.career === 'string' && parsed.career.trim() ? parsed.career.trim().slice(0, 200) : null,
       careerEn,
       recommended_role: typeof parsed.recommended_role === 'string' && parsed.recommended_role.trim() ? parsed.recommended_role.trim().slice(0, 120) : null,
+      // Keep every keyword short (≤4 words) so ANY industry produces a clean
+      // Google Jobs query instead of a long skill sentence.
       job_keywords: Array.isArray(parsed.job_keywords)
-        ? parsed.job_keywords.map(String).map((k) => k.trim()).filter(Boolean).slice(0, 5)
+        ? parsed.job_keywords
+            .map(String)
+            .map((keyword) => sanitizeJobQuery(keyword, 4))
+            .filter(Boolean)
+            .slice(0, 5)
         : [],
       radar_scores: {
         technical: clampNum(radar?.technical, 0),
@@ -353,6 +362,7 @@ export async function POST(req: NextRequest) {
         technical: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.technical),
         soft: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.soft),
         management: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.management),
+        accuracy: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.accuracy),
         communication: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.communication),
         creativity: noteOf((parsed.skillNotes as Record<string, unknown> | undefined)?.creativity),
       },
@@ -365,6 +375,17 @@ export async function POST(req: NextRequest) {
       result.recommended_role = null;
       result.job_keywords = [];
     }
+    // Carry all 6 evidence notes inside radar_scores._notes — the same JSON
+    // shape stored in analysis_results.radar_scores — so consumers reading the
+    // scores object (live response or cached rows) can render every axis note.
+    (result.radar_scores as RadarScores & { _notes?: Record<string, string | null> })._notes = {
+      technical: result.skillNotes.technical,
+      soft: result.skillNotes.soft,
+      management: result.skillNotes.management,
+      accuracy: result.skillNotes.accuracy,
+      communication: result.skillNotes.communication,
+      creativity: result.skillNotes.creativity,
+    };
     return NextResponse.json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
@@ -379,6 +400,30 @@ export async function POST(req: NextRequest) {
 
 function noteOf(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, 300) : null;
+}
+
+// Reads a per-axis note from a cached analysis_results row: dedicated
+// `<axis>_note` column first, then note containers nested inside the persisted
+// JSON (`radar_scores._notes`, `skill_notes`, `notes`, breakdown objects).
+function cachedNote(row: AnalysisRow, axis: string): string | null {
+  const direct = noteOf(row[`${axis}_note`]);
+  if (direct) return direct;
+  const containers: unknown[] = [row.skill_notes, row.notes, row.radar_scores, row.scores, row.result_data, row.analysis_data];
+  for (const container of containers) {
+    if (!container || typeof container !== 'object' || Array.isArray(container)) continue;
+    const rec = container as Record<string, unknown>;
+    // Direct axis key, then one level of nesting (_notes / notes / breakdown).
+    const directHit = noteOf(rec[axis]) ?? noteOf(rec[`${axis}_note`]);
+    if (directHit) return directHit;
+    for (const nestedKey of ['_notes', 'notes', 'skillNotes', 'skill_notes', 'reasons', 'breakdown']) {
+      const nested = rec[nestedKey];
+      if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+        const hit = noteOf((nested as Record<string, unknown>)[axis]);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
 }
 
 function clampNum(v: unknown, fallback: number) {
@@ -431,11 +476,14 @@ function mapCachedRow(row: AnalysisRow): AIResult {
     warnings: Array.isArray(row.warnings) ? row.warnings.map(String).slice(0, 6) : [],
     textWarning: null,
     skillNotes: {
-      technical: noteOf(row.technical_note),
-      soft: noteOf(row.soft_note),
-      management: noteOf(row.management_note),
-      communication: null,
-      creativity: null,
+      // Legacy rows only have technical/soft/management note columns; probe
+      // optional *_note columns and any skill_notes jsonb before giving up.
+      technical: cachedNote(row, 'technical'),
+      soft: cachedNote(row, 'soft'),
+      management: cachedNote(row, 'management'),
+      accuracy: cachedNote(row, 'accuracy'),
+      communication: cachedNote(row, 'communication'),
+      creativity: cachedNote(row, 'creativity'),
     },
   };
 }

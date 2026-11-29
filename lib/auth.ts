@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient';
-import { resolveRole } from './database.types';
+import type { Profile } from './database.types';
 
-// สมัครสมาชิกจริง + สร้างโปรไฟล์คู่กัน (ไม่ลบ flow เดิม ฝั่ง UI ยังเขียน localStorage สำรองไว้)
+// สมัครสมาชิกจริง + สร้างโปรไฟล์คู่กัน (role เริ่มต้นเป็น student เสมอ — การตั้ง admin ทำผ่าน DB/แอดมินเท่านั้น)
 export async function signUpReal(email: string, password: string, profile: {
   name: string;
   institution: string | null;
@@ -21,7 +21,7 @@ export async function signUpReal(email: string, password: string, profile: {
       major: profile.major,
       user_status: profile.user_status ?? null,
       avatar_url: profile.avatar_url ?? null,
-      role: resolveRole(email),
+      role: 'student',
     }, { onConflict: 'id' });
     if (pErr) throw pErr;
   }
@@ -49,4 +49,22 @@ export function signInWithGoogleReal() {
     provider: 'google',
     options: { redirectTo: `${window.location.origin}/auth/callback` },
   });
+}
+
+/**
+ * Verifies the current Supabase Auth session with the server and checks
+ * `profiles.role === 'admin'` in the database (never trusts localStorage).
+ */
+export async function requireAdminSession(): Promise<{ userId: string; profile: Profile } | null> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return null;
+
+  const { data: profile, error: pErr } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', data.user.id)
+    .single();
+  if (pErr || !profile || profile.role !== 'admin') return null;
+
+  return { userId: data.user.id, profile: profile as Profile };
 }

@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signUpReal, signInWithGoogleReal } from '../../lib/auth';
 import { uploadAvatarReal } from '../../lib/storage';
-import { resolveRole, USER_STATUS_OPTIONS } from '../../lib/database.types';
+import { USER_STATUS_OPTIONS } from '../../lib/database.types';
 
 export default function SetupPage() {
   return (
@@ -20,6 +20,8 @@ function SetupForm() {
   const oauthEmail = searchParams.get('email') ?? '';
   const isOAuth = searchParams.get('oauth') === '1' && !!oauthEmail;
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [pdpaConsent, setPdpaConsent] = useState(false);
@@ -131,6 +133,11 @@ function SetupForm() {
       return;
     }
 
+    if (!confirmPassword || confirmPassword !== formData.password) {
+      setAuthError('กรุณายืนยันรหัสผ่านให้ตรงกัน');
+      return;
+    }
+
     setBusy(true);
 
     const fullName = `${formData.firstName} ${formData.lastName}`.trim();
@@ -145,7 +152,7 @@ function SetupForm() {
       user_status: formData.user_status,
       email: formData.email
     }));
-    localStorage.setItem('userRole', resolveRole(cleanEmail));
+    localStorage.setItem('userRole', 'student');
     localStorage.setItem('userEmail', formData.email);
 
     try {
@@ -224,8 +231,7 @@ function SetupForm() {
     }
 
     // ลงทะเบียนเสร็จ พาไปหน้าหลักทันที
-    const role = resolveRole(cleanEmail);
-    router.push(role === 'admin' ? '/admin' : '/main');
+    router.push('/main');
   };
 
   return (
@@ -366,6 +372,31 @@ function SetupForm() {
               <p className="text-[11px] font-medium text-slate-400">ต้องตั้งรหัสผ่านเพื่อใช้เข้าสู่ระบบด้วยอีเมลในครั้งต่อไป</p>
             </div>
           )}
+
+          {/* ยืนยันรหัสผ่าน (เฉพาะโหมดสมัครสมาชิก — หน้านี้เป็นฟอร์มสมัครเท่านั้น ไม่มีโหมดล็อกอิน) */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wider">ยืนยันรหัสผ่าน</label>
+            <div className="relative">
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                name="confirmPassword"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="กรอกรหัสผ่านอีกครั้ง"
+                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none text-sm text-slate-800 transition-all font-medium pr-10"
+                required
+                minLength={8}
+              />
+              <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+              </button>
+            </div>
+            {confirmPassword.length > 0 && (
+              <p className={`text-[11px] font-bold ${confirmPassword === formData.password ? 'text-emerald-600' : 'text-red-500'}`}>
+                {confirmPassword === formData.password ? 'รหัสผ่านตรงกัน' : 'รหัสผ่านไม่ตรงกัน'}
+              </p>
+            )}
+          </div>
 
           {/* ช่องกรอกชื่อ และ นามสกุล */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

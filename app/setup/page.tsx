@@ -25,6 +25,7 @@ function SetupForm() {
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [pdpaConsent, setPdpaConsent] = useState(false);
+  const [pdpaModalOpen, setPdpaModalOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     email: oauthEmail.toLowerCase(),
@@ -235,7 +236,7 @@ function SetupForm() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f0f4fd] flex items-center justify-center p-4 py-10">
+    <main className="min-h-screen bg-mesh flex items-center justify-center p-4 py-10">
       <div className="bg-white w-full max-w-xl rounded-[2.5rem] shadow-[0_24px_70px_-24px_rgba(30,64,175,0.22)] p-8 sm:p-10 animate-in slide-in-from-bottom-4 duration-500 border border-slate-200/70">
 
         <div className="text-center mb-8">
@@ -462,20 +463,30 @@ function SetupForm() {
           <div className="flex items-start gap-3 pt-1">
             <input
               type="checkbox"
+              id="pdpa-consent-checkbox"
               name="pdpa_consent"
               checked={pdpaConsent}
               onChange={(e) => setPdpaConsent(e.target.checked)}
-              className="mt-1 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              className="mt-1 w-4 h-4 rounded border-slate-300 accent-blue-600 focus:ring-blue-500"
               required
             />
-            <label className="text-xs text-slate-600 leading-relaxed cursor-pointer">
+            <label htmlFor="pdpa-consent-checkbox" className="text-xs text-slate-600 leading-relaxed cursor-pointer">
               ฉันยินยอมให้ระบบเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลตาม{' '}
-              <a href="#" className="text-blue-600 hover:underline font-bold">นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)</a>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPdpaModalOpen(true);
+                }}
+                className="text-blue-600 hover:underline font-extrabold"
+              >
+                นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)
+              </button>
             </label>
           </div>
 
           <div className="pt-2">
-            <button type="submit" disabled={busy || !pdpaConsent} className="w-full bg-[#1c58f6] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-blue-500/25 active:scale-[0.99] text-sm disabled:opacity-60">
+            <button type="submit" disabled={busy || !pdpaConsent} className="w-full bg-[#141418] hover:bg-[#27272F] text-white font-extrabold py-3.5 rounded-full transition-all shadow-md active:scale-[0.99] text-sm disabled:opacity-60">
               {busy ? (isOAuth ? 'กำลังบันทึกข้อมูล...' : 'กำลังสมัครสมาชิก...') : (isOAuth ? 'บันทึกข้อมูลและเข้าสู่ระบบ' : 'ลงทะเบียนและเข้าสู่ระบบ')}
             </button>
             {authError && <p className="text-xs font-bold text-red-500 text-center mt-2">{authError}</p>}
@@ -506,6 +517,41 @@ function SetupForm() {
 
         </form>
       </div>
+
+      {pdpaModalOpen && (
+        <div
+          onClick={() => setPdpaModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <h3 className="text-lg font-black text-slate-900">นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)</h3>
+              <button type="button" onClick={() => setPdpaModalOpen(false)} className="p-1 text-slate-400">✕</button>
+            </div>
+            <div className="space-y-2.5 text-xs leading-relaxed text-slate-600 max-h-[60vh] overflow-y-auto pr-1">
+              <p>1. <strong>การเก็บรวบรวมข้อมูล:</strong> ระบบจัดเก็บข้อมูลโปรไฟล์ ไฟล์ผลงาน เกียรติบัตร และประวัติการวิเคราะห์ทักษะ เพื่อใช้ในการสร้างแฟ้มสะสมผลงานอิเล็กทรอนิกส์และแนะนำสายอาชีพ</p>
+              <p>2. <strong>การประมวลผลด้วย AI:</strong> เอกสารหรือรูปภาพที่คุณเลือกส่งวิเคราะห์จะถูกประมวลผลเพื่อสกัดทักษะและคะแนนสมรรถนะ โดยไม่นำไปเผยแพร่สาธารณะโดยพลการ</p>
+              <p>3. <strong>การควบคุมสิทธิ์เปิดเผยข้อมูล:</strong> คุณสามารถเปิด–ปิดสถานะสาธารณะ/ส่วนตัวของเรซูเม่และผลงานได้ด้วยตนเองตลอดเวลา และเอกสารอ่อนไหว (เช่น กยศ. หรือบัตรประจำตัว) จะถูกคัดกรองไม่ให้แสดงในลิงก์สาธารณะ</p>
+              <p>4. <strong>สิทธิ์ของเจ้าของข้อมูล:</strong> คุณสามารถแก้ไข ดาวน์โหลด หรือลบไฟล์ผลงานและข้อมูลโปรไฟล์ออกจากระบบได้ทุกเมื่อ</p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPdpaConsent(true);
+                  setPdpaModalOpen(false);
+                }}
+                className="rounded-full bg-[#141418] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#27272F]"
+              >
+                รับทราบและยินยอม
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

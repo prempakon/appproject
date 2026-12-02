@@ -3,11 +3,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Trash2 } from 'lucide-react';
+import { ExternalLink, Link2, Pencil, Search, Trash2 } from 'lucide-react';
 import ResultModal from '../components/ResultModal'; 
 import { AnalysisResultView } from '../../components/AnalysisResultView';
 import { useAnalysis } from '../../context/AnalysisContext';
 import { downloadElementAsPdf } from '../../lib/pdf';
+import { addExternalPortfolioLink, updatePortfolioMetadata } from '../../lib/advisorData';
 import { supabase } from '../../lib/supabaseClient';
 import type { ScoreDimensions } from '../../lib/platform.types';
 import {
@@ -48,6 +49,7 @@ type PortfolioRow = {
   created_at: string;
   category?: string | null;
   file_hash?: string | null;
+  is_public?: boolean;
 };
 
 type SkillAnalysis = {
@@ -286,17 +288,21 @@ function toScore100(value: unknown, fallback = 0) {
   return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : fallback;
 }
 
+const VAULT_PAGE_SIZE = 9;
+
 export default function PortfolioStorage() {
   const router = useRouter();
   const {
     status: globalAnalysisStatus,
     progressLabel: globalProgressLabel,
-    latestResult: globalLatestResult,
     errorMessage: globalAnalysisError,
     startAnalysis,
+    notifyCompleted,
+    dismissBanner,
   } = useAnalysis();
+  const isMountedRef = useRef(true);
   const syncedProcessingRef = useRef(false);
-  const consumedResultRef = useRef<unknown>(null);
+  const inPageAnalysisRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'preview' | 'processing' | 'success'>('idle');
@@ -310,8 +316,7 @@ export default function PortfolioStorage() {
   const [authReady, setAuthReady] = useState(false);
   const [categoryMap, setCategoryMap] = useState<Record<string, GalleryCategory>>({});
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>(ALL_CATEGORY);
-  const [uploadCategory, setUploadCategory] = useState<GalleryCategory>('ผลงาน / โปรเจกต์');
-  const [selectionMode, setSelectionMode] = useState(false);
+  const [vaultPage, setVaultPage] = useState(1);
   const [moveModalIds, setMoveModalIds] = useState<string[]>([]);
   const [moveModalCategory, setMoveModalCategory] = useState<GalleryCategory | null>(null);
   const [moveModalBusy, setMoveModalBusy] = useState(false);
@@ -327,6 +332,7 @@ export default function PortfolioStorage() {
   const galleryFileInputRef = useRef<HTMLInputElement>(null);
   const uploadPanelRef = useRef<HTMLElement | null>(null);
   const analysisCardRef = useRef<HTMLElement | null>(null);
+  const vaultSectionRef = useRef<HTMLElement | null>(null);
   const [analysisPdfBusy, setAnalysisPdfBusy] = useState(false);
   const [gallerySaving, setGallerySaving] = useState(false);
 
@@ -491,13 +497,19 @@ export default function PortfolioStorage() {
     void loadAnalysisHistory();
   };
 
-  // Sync the global background-analysis state into this page: coming back
-  // mid-run restores the processing UI; a finished run refreshes history so
-  // "ผลการวิเคราะห์ทักษะล่าสุด" updates without a manual reload.
   useEffect(() => {
-    // Deferred so the state sync runs as a callback, not synchronously in the
-    // effect body (react-hooks/set-state-in-effect).
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Sync background-analysis state when returning mid-run: if the user comes
+  // back while AI is still running, show the processing spinner and open the
+  // ResultModal once when it finishes.
+  useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (inPageAnalysisRef.current) return;
       if (globalAnalysisStatus === 'analyzing' && uploadStatus === 'idle') {
         syncedProcessingRef.current = true;
         setUploadStatus('processing');
@@ -512,7 +524,12 @@ export default function PortfolioStorage() {
         if (globalAnalysisStatus === 'error') {
           setAnalysisError(globalAnalysisError ?? 'AI วิเคราะห์ไม่สำเร็จ ลองใหม่อีกครั้ง');
         } else {
-          void loadAnalysisHistory();
+          dismissBanner();
+          setAnalysisView(null);
+          void (async () => {
+            await loadAnalysisHistory();
+            setShowResultModal(true);
+          })();
           void refreshMyPortfolios();
         }
       }
@@ -521,16 +538,30 @@ export default function PortfolioStorage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalAnalysisStatus, globalAnalysisError, uploadStatus]);
 
-  // A run that finished while this page was unmounted still refreshes the
-  // history list once on mount (latestResult is consumed exactly once).
+  // Open ResultModal ONLY when explicitly requested via the notification toast
+  // (?openResult=1 or custom event), never automatically re-opening after the
+  // user has already closed the modal or dismissed the notification.
   useEffect(() => {
-    if (globalLatestResult && globalLatestResult !== consumedResultRef.current) {
-      consumedResultRef.current = globalLatestResult;
-      void loadAnalysisHistory();
+    const openFromToast = () => {
+      setAnalysisView(null);
+      void (async () => {
+        await loadAnalysisHistory();
+        setShowResultModal(true);
+      })();
       void refreshMyPortfolios();
+    };
+
+    const hasOpenQuery =
+      typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('openResult') === '1';
+    if (hasOpenQuery && typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/main');
+      openFromToast();
     }
+
+    window.addEventListener('open-latest-analysis-modal', openFromToast);
+    return () => window.removeEventListener('open-latest-analysis-modal', openFromToast);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [globalLatestResult]);
+  }, []);
 
   const categoryFor = (file: { id: string; title: string; file_type: string; category?: string | null }): GalleryCategory =>
     categoryMap[file.id] ?? asGalleryCategory(file.category) ?? inferCategory(file.title, file.file_type);
@@ -555,15 +586,99 @@ export default function PortfolioStorage() {
     setMoveModalBusy(false);
   };
 
-  const openSingleMoveModal = (file: PortfolioRow) => {
-    openMoveModal([file.id]);
-  };
-
   const closeMoveModal = () => {
     if (moveModalBusy) return;
     setMoveModalIds([]);
     setMoveModalCategory(null);
     setMoveModalError(null);
+  };
+
+  const [vaultSearch, setVaultSearch] = useState('');
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkForm, setLinkForm] = useState<{ title: string; url: string; category: GalleryCategory; isPublic: boolean }>({
+    title: '',
+    url: '',
+    category: 'ผลงาน / โปรเจกต์',
+    isPublic: true,
+  });
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [editingItem, setEditingItem] = useState<PortfolioRow | null>(null);
+  const [editItemForm, setEditItemForm] = useState<{ title: string; category: GalleryCategory; isPublic: boolean }>({
+    title: '',
+    category: 'ผลงาน / โปรเจกต์',
+    isPublic: true,
+  });
+  const [editItemBusy, setEditItemBusy] = useState(false);
+
+  const handleCreateExternalLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkBusy(true);
+    setGalleryError(null);
+    try {
+      const { getSessionUser } = await import('../../lib/auth');
+      const user = await getSessionUser();
+      if (!user) {
+        router.replace('/login?redirect=/main');
+        return;
+      }
+      const created = (await addExternalPortfolioLink(user.id, {
+        title: linkForm.title,
+        url: linkForm.url,
+        category: linkForm.category,
+        isPublic: linkForm.isPublic,
+      })) as { id: string };
+      const defaultCat: GalleryCategory = activeCategory !== ALL_CATEGORY ? activeCategory : 'ผลงาน / โปรเจกต์';
+      assignCategories([created.id], linkForm.category);
+      await refreshMyPortfolios();
+      setLinkModalOpen(false);
+      setLinkForm({ title: '', url: '', category: defaultCat, isPublic: true });
+      showCategoryNotice('success', 'เพิ่มลิงก์ผลงานภายนอกเข้าคลังเรียบร้อยแล้ว');
+    } catch (err) {
+      setGalleryError(errText(err, 'เพิ่มลิงก์ผลงานไม่สำเร็จ'));
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const openEditItemModal = (file: PortfolioRow) => {
+    setEditingItem(file);
+    setEditItemForm({
+      title: file.title,
+      category: categoryFor(file),
+      isPublic: file.is_public !== false,
+    });
+  };
+
+  const handleSaveItemEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    setEditItemBusy(true);
+    try {
+      await updatePortfolioMetadata(editingItem.id, {
+        title: editItemForm.title,
+        category: editItemForm.category,
+        isPublic: editItemForm.isPublic,
+      });
+      assignCategories([editingItem.id], editItemForm.category);
+      setMyPortfolios((prev) =>
+        prev.map((f) =>
+          f.id === editingItem.id
+            ? {
+                ...f,
+                title: editItemForm.title.trim(),
+                category: editItemForm.category,
+                is_public: editItemForm.isPublic,
+              }
+            : f,
+        ),
+      );
+      setEditingItem(null);
+      showCategoryNotice('success', 'บันทึกการแก้ไขข้อมูลผลงานแล้ว');
+    } catch (err) {
+      showCategoryNotice('error', errText(err, 'แก้ไขข้อมูลผลงานไม่สำเร็จ'));
+    } finally {
+      setEditItemBusy(false);
+    }
   };
 
   const confirmMoveCategories = async () => {
@@ -583,16 +698,16 @@ export default function PortfolioStorage() {
         return;
       }
 
-      if (schemaCaps.current.category) {
-        const { error: updateError } = await supabase
-          .from('portfolios')
-          .update({ category })
-          .in('id', ids)
-          .eq('user_id', user.id);
-        if (updateError) throw updateError;
-      }
+      const { error: updateError } = await supabase
+        .from('portfolios')
+        .update({ category })
+        .in('id', ids)
+        .eq('user_id', user.id);
+      if (updateError && schemaCaps.current.category) throw updateError;
 
       assignCategories(ids, category);
+      setMyPortfolios((prev) => prev.map((f) => (ids.includes(f.id) ? { ...f, category } : f)));
+      setSelectedIds([]);
       setMoveModalIds([]);
       setMoveModalCategory(null);
       showCategoryNotice('success', `ย้าย ${ids.length} รายการไปยังหมวด “${category}” แล้ว`);
@@ -603,9 +718,30 @@ export default function PortfolioStorage() {
     }
   };
 
-  const filteredPortfolios = myPortfolios.filter(
-    (file) => activeCategory === ALL_CATEGORY || categoryFor(file) === activeCategory,
+  const filteredPortfolios = myPortfolios.filter((file) => {
+    const matchCat = activeCategory === ALL_CATEGORY || categoryFor(file) === activeCategory;
+    if (!matchCat) return false;
+    const kw = vaultSearch.trim().toLowerCase();
+    if (!kw) return true;
+    return (
+      file.title.toLowerCase().includes(kw) ||
+      categoryFor(file).toLowerCase().includes(kw) ||
+      file.file_type.toLowerCase().includes(kw)
+    );
+  });
+
+  const totalVaultPages = Math.max(1, Math.ceil(filteredPortfolios.length / VAULT_PAGE_SIZE));
+  const curVaultPage = Math.min(vaultPage, totalVaultPages);
+  const pagedPortfolios = filteredPortfolios.slice(
+    (curVaultPage - 1) * VAULT_PAGE_SIZE,
+    curVaultPage * VAULT_PAGE_SIZE,
   );
+
+  const goVaultPage = (page: number) => {
+    const next = Math.max(1, Math.min(totalVaultPages, page));
+    setVaultPage(next);
+    vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // รายการใน modal "เลือกจากคลัง" ใช้ state เดียวกับคลัง → ย้าย/ลบแล้วอัปเดตทันที
   const modalFiles = myPortfolios.filter(
@@ -694,10 +830,10 @@ export default function PortfolioStorage() {
       return;
     }
 
+    inPageAnalysisRef.current = true;
     setAnalysisError(null);
     setUploadStatus('processing');
     setAnalysisView(null);
-    setAnalysisError(null);
     setBatchProgress(null);
     setDuplicateNotices([]);
     setReuseNotices([]);
@@ -780,6 +916,7 @@ export default function PortfolioStorage() {
           form,
           session.access_token,
           chunks.length > 1 ? `กำลังวิเคราะห์รอบที่ ${ci + 1}/${chunks.length}...` : undefined,
+          { autoComplete: false },
         );
         if (data.cachedAnalysis) sawCachedResponse = true;
         else sawFreshResponse = true;
@@ -858,6 +995,7 @@ export default function PortfolioStorage() {
       allCachedAnalysis = sawCachedResponse && !sawFreshResponse;
     } catch (err) {
       // AI ล้มเหลว: กลับไปหน้า preview พร้อมข้อความ error — ไม่โชว์ mock ไม่เซฟค่าปลอม
+      inPageAnalysisRef.current = false;
       setUploadStatus('preview');
       setAnalysisError(err instanceof Error ? err.message : 'AI วิเคราะห์ไม่สำเร็จ ลองใหม่อีกครั้ง');
       return;
@@ -922,14 +1060,16 @@ export default function PortfolioStorage() {
               continue;
             }
 
+            const targetCat: GalleryCategory =
+              activeCategory !== ALL_CATEGORY ? activeCategory : inferCategory(f.name, extOf(f.name, 'PDF'));
             const row = await uploadPortfolioRow(liveUser.id, f, hash, {
               includeHash: schemaCaps.current.hash,
               includeCategory: schemaCaps.current.category,
-              category: uploadCategory,
+              category: targetCat,
             });
             if (!schemaCaps.current.hash) writeLocalHash(row.id, hash);
 
-            assignCategories([row.id], uploadCategory);
+            assignCategories([row.id], targetCat);
             rows = [
               {
                 id: row.id,
@@ -938,7 +1078,7 @@ export default function PortfolioStorage() {
                 file_type: extOf(f.name, 'PDF').toUpperCase(),
                 created_at: new Date().toISOString(),
                 file_hash: schemaCaps.current.hash ? hash : null,
-                category: uploadCategory,
+                category: targetCat,
               },
               ...rows,
             ];
@@ -965,7 +1105,9 @@ export default function PortfolioStorage() {
                   duplicates.push(duplicateMessage(f.name, categoryFor(conflict)));
                 }
               } else {
-                duplicates.push(duplicateMessage(f.name, uploadCategory));
+                const fallbackCat: GalleryCategory =
+                  activeCategory !== ALL_CATEGORY ? activeCategory : inferCategory(f.name, extOf(f.name, 'PDF'));
+                duplicates.push(duplicateMessage(f.name, fallbackCat));
               }
             }
             // ไฟล์เดียวพัง ข้ามไปไฟล์ต่อไป
@@ -979,17 +1121,33 @@ export default function PortfolioStorage() {
       showCategoryNotice('error', 'บันทึกผลการวิเคราะห์ลงคลังไม่สำเร็จ — ยังดูผลวิเคราะห์ได้ตามปกติ');
     }
     const analyzedAt = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
+    const analyzedFiles = [...selectedFiles];
+    inPageAnalysisRef.current = false;
+
+    if (!isMountedRef.current) {
+      // ผู้ใช้สลับไปหน้าอื่นระหว่างรอวิเคราะห์: แสดงแจ้งเตือนมุมขวาบนให้เลือกกดดูผลหรือกดปิดเอง
+      notifyCompleted(ai?.recommendedRole ?? ai?.career ?? null);
+      return;
+    }
+
     if (ai) {
       setAnalysisView({
         analysis: ai,
-        files: selectedFiles,
+        files: analyzedFiles,
         analyzedAt,
-        title: selectedFiles.length > 1 ? `${selectedFiles.length} ไฟล์` : selectedFiles[0]?.name ?? 'ผลการวิเคราะห์',
+        title: analyzedFiles.length > 1 ? `${analyzedFiles.length} ไฟล์` : analyzedFiles[0]?.name ?? 'ผลการวิเคราะห์',
       });
     }
-    setUploadStatus('success');
+    dismissBanner();
+    setSelectedFiles([]);
+    setPreviewUrls([]);
+    setSelectedExistingIds([]);
+    setAdditionalSkillsText('');
+    setBatchProgress(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setUploadStatus('idle');
     setShowResultModal(true);
-    refreshMyPortfolios();
+    void refreshMyPortfolios();
     void loadAnalysisHistory();
   };
 
@@ -1067,36 +1225,34 @@ export default function PortfolioStorage() {
     handleFilesSelected(files, urls, ids);
   };
 
-  // ลากการ์ดจากคลัง: แนบข้อมูลรูปไปกับ drag event (รองรับหลายรูปที่เลือกไว้)
-  const [gallerySelected, setGallerySelected] = useState<{ id: string; title: string; imageUrl: string; type: string }[]>([]);
-
-  const toggleGalleryCard = (file: { id: string; title: string; imageUrl: string; type: string }) => {
-    setGallerySelected((prev) =>
-      prev.some((f) => f.id === file.id) ? prev.filter((f) => f.id !== file.id) : [...prev, file]
+  // ส่งรายการที่เลือกในคลังเข้าขั้นตอนวิเคราะห์ (ดึง URL กลับมาเป็นไฟล์ + จำ id แถวเดิมไว้กันอัปโหลดซ้ำ)
+  const sendSelectedIdsToAnalysis = async () => {
+    if (selectedIds.length === 0) return;
+    const targets = myPortfolios.filter(
+      (file) => selectedIds.includes(file.id) && file.file_type.toUpperCase() !== 'LINK',
     );
-  };
-
-  // ส่งรูปที่เลือกในคลังเข้าขั้นตอนวิเคราะห์ (ดึง URL กลับมาเป็นไฟล์ + จำ id แถวเดิมไว้กันอัปโหลดซ้ำ)
-  const sendGalleryToAnalysis = async (list: { id: string; title: string; imageUrl: string; type: string }[]) => {
-    if (list.length === 0) return;
+    if (targets.length === 0) {
+      showCategoryNotice('error', 'ลิงก์ภายนอกไม่สามารถนำเข้ากล่องวิเคราะห์ไฟล์ได้ กรุณาเลือกไฟล์รูปภาพหรือ PDF');
+      return;
+    }
     setDropError('');
     const files: File[] = [];
     const urls: string[] = [];
     const ids: (string | null)[] = [];
-    for (const item of list) {
-      const f = await fetchUrlAsFile(item.imageUrl, item.title);
+    for (const item of targets) {
+      const f = await fetchUrlAsFile(item.file_url, item.title);
       if (f) {
         files.push(f);
-        urls.push(item.imageUrl);
-        ids.push(dbIdOf(item.id));
+        urls.push(item.file_url);
+        ids.push(item.id);
       }
     }
     if (files.length > 0) {
-      setGallerySelected([]);
+      setSelectedIds([]);
       handleFilesSelected(files, urls, ids);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      setDropError('ดึงรูปจากคลังไม่สำเร็จ (ติด CORS) ให้กด “เลือกจากคลัง” แทน');
+      setDropError('ดึงไฟล์จากคลังไม่สำเร็จ (ติด CORS) ให้กด “เลือกจากคลัง” ด้านบนแทน');
       setTimeout(() => setDropError(''), 5000);
     }
   };
@@ -1206,7 +1362,11 @@ export default function PortfolioStorage() {
       let firstErr = '';
       const newIds: string[] = [];
 
+      const uploadedByCat = new Map<GalleryCategory, string[]>();
+
       for (const f of filesArray) {
+        const targetCat: GalleryCategory =
+          activeCategory !== ALL_CATEGORY ? activeCategory : inferCategory(f.name, extOf(f.name, 'PDF'));
         try {
           const hash = await computeFileSha256(f);
 
@@ -1225,10 +1385,11 @@ export default function PortfolioStorage() {
           const row = await uploadPortfolioRow(user.id, f, hash, {
             includeHash: schemaCaps.current.hash,
             includeCategory: schemaCaps.current.category,
-            category: uploadCategory,
+            category: targetCat,
           });
           if (!schemaCaps.current.hash) writeLocalHash(row.id, hash);
           newIds.push(row.id);
+          uploadedByCat.set(targetCat, [...(uploadedByCat.get(targetCat) ?? []), row.id]);
           rows = [
             {
               id: row.id,
@@ -1237,7 +1398,7 @@ export default function PortfolioStorage() {
               file_type: extOf(f.name, 'PDF').toUpperCase(),
               created_at: new Date().toISOString(),
               file_hash: schemaCaps.current.hash ? hash : null,
-              category: uploadCategory,
+              category: targetCat,
             },
             ...rows,
           ];
@@ -1250,7 +1411,7 @@ export default function PortfolioStorage() {
             } catch {
               conflict = null;
             }
-            duplicates.push(duplicateMessage(f.name, conflict ? categoryFor(conflict) : uploadCategory));
+            duplicates.push(duplicateMessage(f.name, conflict ? categoryFor(conflict) : targetCat));
           } else {
             if (!firstErr) firstErr = errText(err, 'ไม่ทราบสาเหตุ');
             failed++;
@@ -1259,8 +1420,11 @@ export default function PortfolioStorage() {
       }
 
       if (newIds.length > 0) {
-        assignCategories(newIds, uploadCategory);
-        setActiveCategory(uploadCategory);
+        for (const [cat, catIds] of uploadedByCat.entries()) {
+          assignCategories(catIds, cat);
+        }
+        setVaultPage(1);
+        showCategoryNotice('success', `อัปโหลดผลงานเข้าคลังสำเร็จ ${newIds.length} รายการ`);
       }
       setDuplicateNotices(duplicates);
       if (failed > 0) {
@@ -1289,10 +1453,6 @@ export default function PortfolioStorage() {
     const stored = readCategoryMap();
     for (const id of ids) delete stored[id];
     writeCategoryMap(stored);
-    setGallerySelected((prev) => prev.filter((item) => {
-      const realId = dbIdOf(item.id);
-      return !realId || !ids.includes(realId);
-    }));
     setSelectedModalFiles((prev) => prev.filter((item) => {
       const realId = dbIdOf(item.id);
       return !realId || !ids.includes(realId);
@@ -1382,8 +1542,15 @@ export default function PortfolioStorage() {
   };
 
   const selectAllVisibleItems = () => {
-    const visibleIds = filteredPortfolios.map((file) => file.id);
-    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    const pageIds = pagedPortfolios.map((file) => file.id);
+    if (pageIds.length === 0) return;
+    setSelectedIds((prev) => {
+      const allPageSelected = pageIds.every((id) => prev.includes(id));
+      if (allPageSelected) {
+        return prev.filter((id) => !pageIds.includes(id));
+      }
+      return Array.from(new Set([...prev, ...pageIds]));
+    });
   };
 
   const openBatchMoveModalWithSelectedIds = () => {
@@ -1473,7 +1640,7 @@ export default function PortfolioStorage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f8f9fa] text-slate-800 font-sans relative overflow-x-hidden flex flex-col">
+    <main className="min-h-screen bg-mesh text-slate-800 font-sans relative overflow-x-hidden flex flex-col">
       <input type="file" multiple ref={fileInputRef} onChange={handleLocalFileSelect} accept=".pdf,.jpg,.jpeg,.png" className="hidden" />
       <input type="file" multiple ref={galleryFileInputRef} onChange={handleGalleryDirectSelect} accept=".pdf,.jpg,.jpeg,.png" className="hidden" />
 
@@ -2042,45 +2209,41 @@ export default function PortfolioStorage() {
           </section>
         )}
 
-        {/* --- คลังผลงาน --- */}
-        <section className="flex flex-col flex-grow pb-10 w-full">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 border-b border-slate-200 pb-4 flex-shrink-0">
-            <div className="flex items-center gap-3">
-              <h2 className="text-3xl font-extrabold tracking-tight text-slate-800 flex-shrink-0">คลังรูปภาพของฉัน</h2>
-              <Link href="/gallery" className="text-sm font-bold text-blue-600 hover:text-blue-700 whitespace-nowrap">
-                ดูรูปทั้งหมด ({myPortfolios.length}) →
-              </Link>
+        {/* --- คลังผลงาน (รวมครบในหน้าเดียว) --- */}
+        <section id="portfolio-vault" ref={vaultSectionRef} className="flex flex-col flex-grow pb-10 w-full scroll-mt-24">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 border-b border-slate-200 pb-4 flex-shrink-0">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900">คลังผลงานของฉัน</h2>
+                <span className="rounded-full border border-slate-200 bg-white/90 px-3 py-1 text-xs font-extrabold text-slate-600">
+                  ทั้งหมด {myPortfolios.length} รายการ
+                </span>
+              </div>
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                คลิกที่การ์ดผลงานเพื่อเลือกหลายรายการสำหรับนำไปวิเคราะห์ ย้ายหมวดหมู่ หรือลบพร้อมกัน
+              </p>
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-              <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 shadow-xs">
-                <span className="text-xs sm:text-sm font-semibold text-slate-700">หมวดหมู่:</span>
-                <select
-                  value={uploadCategory}
-                  onChange={(e) => setUploadCategory(e.target.value as GalleryCategory)}
-                  className="h-full cursor-pointer appearance-auto bg-transparent text-sm font-semibold text-blue-700 focus:outline-none"
-                >
-                  {PORTFOLIO_CATEGORY_OPTIONS.map((category) => (
-                    <option key={category} value={category}>{category}</option>
-                  ))}
-                </select>
-              </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => galleryFileInputRef.current?.click()}
+                disabled={gallerySaving}
+                className="inline-flex h-10 items-center rounded-full bg-[#141418] px-5 text-xs font-extrabold text-white transition-all shadow-sm whitespace-nowrap hover:bg-[#27272F] disabled:opacity-60"
+              >
+                {gallerySaving ? 'กำลังเพิ่มลงคลัง...' : '+ อัปโหลดไฟล์'}
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  setSelectionMode((value) => !value);
-                  setGallerySelected([]);
-                  setSelectedIds([]);
+                  const defaultCat: GalleryCategory =
+                    activeCategory !== ALL_CATEGORY ? activeCategory : 'ผลงาน / โปรเจกต์';
+                  setLinkForm((prev) => ({ ...prev, category: defaultCat }));
+                  setLinkModalOpen(true);
                 }}
-                className={`inline-flex h-10 items-center rounded-full px-4 text-sm font-bold transition-all shadow-sm whitespace-nowrap border ${
-                  selectionMode
-                    ? 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
-                    : 'bg-white border-slate-200 text-slate-700 hover:border-blue-400 hover:text-blue-600'
-                }`}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-5 text-xs font-extrabold text-slate-800 transition-all shadow-sm whitespace-nowrap hover:border-blue-400 hover:text-blue-600"
               >
-                {selectionMode ? 'เสร็จสิ้น' : 'เลือกรายการ'}
-              </button>
-              <button onClick={() => galleryFileInputRef.current?.click()} disabled={gallerySaving} className="inline-flex h-10 items-center rounded-full bg-blue-600 px-4 text-sm font-bold text-white transition-all shadow-sm whitespace-nowrap hover:bg-blue-700 disabled:opacity-60">
-                {gallerySaving ? 'กำลังเพิ่มลงคลัง...' : '+ เพิ่มรูปสู่คลัง'}
+                <Link2 className="h-3.5 w-3.5" />
+                + เพิ่มลิงก์ภายนอก
               </button>
             </div>
           </div>
@@ -2101,156 +2264,184 @@ export default function PortfolioStorage() {
             <p className="mb-6 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">⚠ {galleryError}</p>
           )}
 
-          <div className="mb-6 flex flex-wrap gap-2">
-            {CATEGORY_FILTERS.map((category) => {
-              const count = category === ALL_CATEGORY
-                ? myPortfolios.length
-                : myPortfolios.filter((file) => categoryFor(file) === category).length;
-              const active = activeCategory === category;
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => setActiveCategory(category)}
-                  className={`rounded-full border px-4 py-2 text-xs font-extrabold transition-colors ${
-                    active
-                      ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700'
-                  }`}
-                >
-                  {category} <span className={active ? 'text-blue-100' : 'text-slate-400'}>({count})</span>
-                </button>
-              );
-            })}
+          <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {CATEGORY_FILTERS.map((category) => {
+                const count = category === ALL_CATEGORY
+                  ? myPortfolios.length
+                  : myPortfolios.filter((file) => categoryFor(file) === category).length;
+                const active = activeCategory === category;
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory(category);
+                      setVaultPage(1);
+                    }}
+                    className={`rounded-full border px-4 py-2 text-xs font-extrabold transition-colors ${
+                      active
+                        ? 'border-[#141418] bg-[#141418] text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700'
+                    }`}
+                  >
+                    {category} <span className={active ? 'text-white/75' : 'text-slate-400'}>({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="relative w-full lg:w-72">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={vaultSearch}
+                onChange={(e) => {
+                  setVaultSearch(e.target.value);
+                  setVaultPage(1);
+                }}
+                placeholder="ค้นหาชื่อผลงาน หมวดหมู่..."
+                className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+              />
+            </div>
           </div>
 
           {selectedIds.length > 0 && (
-            <div
-              className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 text-white backdrop-blur-md px-5 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3 sm:gap-4"
-            >
-              <span className="text-white font-medium text-sm whitespace-nowrap">เลือกอยู่ {selectedIds.length} รายการ</span>
-              <button
-                type="button"
-                onClick={selectAllVisibleItems}
-                className="px-3 py-1.5 rounded-full text-xs font-bold text-white transition-colors hover:bg-white/10"
-                aria-label="เลือกทั้งหมดในหน้านี้"
-              >
-                เลือกทั้งหมดในหน้านี้
-              </button>
-              <button
-                type="button"
-                onClick={openBatchMoveModalWithSelectedIds}
-                disabled={batchBusy}
-                className="px-4 py-2 rounded-full bg-blue-600 text-white font-bold text-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
-                aria-label="ย้ายหมวดหมู่ที่เลือก"
-              >
-                ย้ายหมวดหมู่ที่เลือก ({selectedIds.length})
-              </button>
-              <button
-                type="button"
-                onClick={confirmDeleteSelectedIds}
-                disabled={batchBusy}
-                className="px-4 py-2 rounded-full border border-red-200 bg-white text-red-600 font-bold text-sm transition-colors hover:bg-red-50 disabled:opacity-50"
-                aria-label="ลบรูปที่เลือก"
-              >
-                ลบรูปที่เลือก ({selectedIds.length})
-              </button>
-              <button
-                type="button"
-                onClick={clearSelectedIds}
-                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition-colors"
-                aria-label="ล้างการเลือก"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-
-          {!selectionMode && gallerySelected.length > 0 && (
-            <div className="mb-6 bg-slate-900/90 backdrop-blur-md px-6 py-4 rounded-2xl shadow-2xl flex flex-wrap items-center gap-4">
-              <span className="text-white font-medium text-sm whitespace-nowrap">เลือกแล้ว <span className="font-extrabold text-blue-400">{gallerySelected.length}</span> รายการ (คลิกการ์ดเพื่อเลือกเพิ่ม)</span>
-              <div className="flex gap-3 ml-auto">
-                <button onClick={() => setGallerySelected([])} className="px-5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-full font-bold text-sm transition-all whitespace-nowrap">ล้าง</button>
-                <button onClick={() => sendGalleryToAnalysis(gallerySelected)} className="px-6 py-2 bg-blue-500 hover:bg-blue-400 text-white rounded-full font-bold text-sm transition-all active:scale-95 whitespace-nowrap">นำไปวิเคราะห์ →</button>
+            <div className="sticky top-20 z-30 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#141418]/95 px-5 py-3.5 text-white shadow-xl backdrop-blur-md">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm font-extrabold text-white">
+                  เลือกแล้ว <span className="text-blue-400">{selectedIds.length}</span> รายการ
+                </span>
+                <button
+                  type="button"
+                  onClick={selectAllVisibleItems}
+                  className="rounded-full border border-white/20 px-3 py-1 text-xs font-bold text-white/90 transition-colors hover:bg-white/10"
+                >
+                  เลือกทั้งหน้านี้ ({pagedPortfolios.length})
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void sendSelectedIdsToAnalysis()}
+                  disabled={batchBusy}
+                  className="rounded-full bg-white px-4 py-2 text-xs font-extrabold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-50"
+                >
+                  นำไปวิเคราะห์ AI →
+                </button>
+                <button
+                  type="button"
+                  onClick={openBatchMoveModalWithSelectedIds}
+                  disabled={batchBusy}
+                  className="rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                >
+                  ย้ายหมวดหมู่ ({selectedIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmDeleteSelectedIds()}
+                  disabled={batchBusy}
+                  className="rounded-full border border-red-300/40 bg-red-500/15 px-4 py-2 text-xs font-extrabold text-red-200 transition-colors hover:bg-red-500/25 disabled:opacity-50"
+                >
+                  ลบที่เลือก ({selectedIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={clearSelectedIds}
+                  className="rounded-full px-2.5 py-1 text-xs font-bold text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                  aria-label="ล้างการเลือก"
+                >
+                  ยกเลิก ✕
+                </button>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
-            {filteredPortfolios.length > 0 ? (
-              filteredPortfolios.map((file) => {
-              const card = { id: `db-${file.id}`, title: file.title, imageUrl: file.file_url, type: file.file_type };
-              const analysisSelected = gallerySelected.some((f) => f.id === card.id);
-              const manageSelected = selectedIds.includes(file.id);
-              const highlighted = selectionMode ? manageSelected : analysisSelected;
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {pagedPortfolios.length > 0 ? (
+              pagedPortfolios.map((file) => {
+              const isLink = file.file_type.toUpperCase() === 'LINK';
+              const isPublicItem = file.is_public !== false;
+              const highlighted = selectedIds.includes(file.id);
               return (
-              <div key={file.id} onClick={() => (selectionMode ? toggleSelectedId(file.id) : toggleGalleryCard(card))} title={selectionMode ? 'คลิกเพื่อเลือก/ยกเลิกรายการ' : 'คลิกเพื่อเลือกหลายรูป'} className={`group bg-white rounded-3xl shadow-[0_2px_12px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_40px_-16px_rgba(15,23,42,0.18)] border-2 transition-all duration-300 overflow-hidden flex flex-col flex-shrink-0 cursor-pointer relative ${highlighted ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-100'}`}>
-                {highlighted && (
-                  <div className="absolute top-3 right-3 z-20 bg-blue-600 text-white p-1.5 rounded-full shadow-md">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" /></svg>
-                  </div>
-                )}
+              <div
+                key={file.id}
+                onClick={() => toggleSelectedId(file.id)}
+                title="คลิกเพื่อเลือกหลายรายการ (วิเคราะห์ / ย้ายหมวดหมู่ / ลบ)"
+                className={`group bg-white rounded-3xl shadow-[0_2px_12px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_40px_-16px_rgba(15,23,42,0.18)] border-2 transition-all duration-300 overflow-hidden flex flex-col flex-shrink-0 cursor-pointer relative ${highlighted ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-100'}`}
+              >
+                <div
+                  className={`absolute top-3 right-3 z-20 flex h-7 w-7 items-center justify-center rounded-full border transition-all shadow-sm ${
+                    highlighted
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-300 bg-white/90 text-transparent group-hover:border-blue-400'
+                  }`}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" /></svg>
+                </div>
                 <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden flex-shrink-0">
-                  <div className="absolute top-4 left-4 z-10 bg-white/95 backdrop-blur-sm px-4 py-2 rounded-lg text-xs font-extrabold text-slate-800 shadow-sm flex-shrink-0">{file.file_type}</div>
+                  <div className="absolute top-4 left-4 z-10 flex items-center gap-1.5">
+                    <span className="bg-white/95 backdrop-blur-sm px-3.5 py-1.5 rounded-full text-[11px] font-extrabold text-slate-800 shadow-sm">
+                      {isLink ? 'ลิงก์ภายนอก' : file.file_type}
+                    </span>
+                    {!isPublicItem && (
+                      <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm">
+                        ส่วนตัว
+                      </span>
+                    )}
+                  </div>
                   {/^(JPG|JPEG|PNG|GIF|WEBP)$/i.test(file.file_type) ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={file.file_url} alt={file.title} draggable={false} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out flex-shrink-0 pointer-events-none" />
                   ) : (
                     <a href={file.file_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-rose-50 via-white to-slate-100 transition-colors hover:from-rose-100">
                       <span className="rounded-lg bg-rose-600 px-3 py-1 text-[10px] font-black tracking-wide text-white shadow-sm">
-                        {file.file_type || 'PDF'}
+                        {isLink ? 'LINK' : file.file_type || 'PDF'}
                       </span>
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-10 w-10 text-rose-300">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-                      </svg>
-                      <span className="text-[11px] font-extrabold text-rose-600">เปิดไฟล์ PDF</span>
+                      {isLink ? (
+                        <ExternalLink className="h-10 w-10 text-rose-500" />
+                      ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-10 w-10 text-rose-300">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                        </svg>
+                      )}
+                      <span className="text-[11px] font-extrabold text-rose-600">
+                        {isLink ? 'แตะเพื่อเปิดลิงก์ผลงาน ↗' : 'เปิดไฟล์ PDF'}
+                      </span>
                       <span className="max-w-[85%] truncate text-[10px] font-medium text-slate-500">{file.title}</span>
-                      <span className="text-[10px] font-medium text-slate-400">อัปโหลด {new Date(file.created_at).toLocaleDateString('th-TH')}</span>
+                      <span className="text-[10px] font-medium text-slate-400">เพิ่มเมื่อ {new Date(file.created_at).toLocaleDateString('th-TH')}</span>
                     </a>
                   )}
                 </div>
-                <div className="p-6 md:p-8 flex flex-col flex-grow flex-shrink-0">
-                  <h3 className="font-extrabold text-slate-800 text-xl truncate flex-shrink-0" title={file.title}>{file.title}</h3>
-                  <p className="text-sm font-medium text-slate-500 mt-2 mb-3 flex-shrink-0">Uploaded on {new Date(file.created_at).toLocaleDateString()}</p>
-
-                  {selectionMode && (
-                    <label
-                      className="mb-3 flex cursor-pointer items-center gap-2 text-xs font-extrabold text-slate-600"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={manageSelected}
-                        onChange={() => toggleSelectedId(file.id)}
-                        className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                      />
-                      เลือกรายการนี้
-                    </label>
-                  )}
+                <div className="p-6 flex flex-col flex-grow flex-shrink-0">
+                  <h3 className="font-extrabold text-slate-800 text-lg truncate flex-shrink-0" title={file.title}>{file.title}</h3>
+                  <p className="text-xs font-medium text-slate-500 mt-1.5 mb-4 flex-shrink-0">เพิ่มเมื่อ {new Date(file.created_at).toLocaleDateString('th-TH')}</p>
 
                   <div className="mt-auto flex flex-wrap items-center gap-2" onClick={(event) => event.stopPropagation()}>
-                    <span
-                      className="max-w-full truncate rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-[11px] font-extrabold text-blue-700"
-                      title={`หมวดหมู่ปัจจุบัน: ${categoryFor(file)}`}
+                    <button
+                      type="button"
+                      onClick={() => openMoveModal([file.id])}
+                      className="max-w-full truncate rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-[11px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100/70"
+                      title="คลิกเพื่อย้ายหมวดหมู่รายการนี้"
                     >
                       {categoryFor(file)}
-                    </span>
-                    <div className="ml-auto flex items-center gap-2">
+                    </button>
+                    <div className="ml-auto flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => openSingleMoveModal(file)}
-                        aria-label={`ย้ายหมวดหมู่ของ ${file.title}`}
-                        title="ย้ายหมวดหมู่"
-                        className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50"
+                        onClick={() => openEditItemModal(file)}
+                        aria-label={`แก้ไข ${file.title}`}
+                        title="แก้ไขชื่อ หมวดหมู่ และการเปิดเผย"
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700"
                       >
-                        ย้ายหมวด
+                        <Pencil className="h-3 w-3" />
+                        แก้ไข
                       </button>
                       <button
                         type="button"
                         onClick={() => { void handleDeletePortfolio(file); }}
                         disabled={busyId === file.id}
                         aria-label={`ลบ ${file.title}`}
-                        title="ลบไฟล์นี้"
+                        title="ลบรายการนี้"
                         className="shrink-0 rounded-full border border-red-200 bg-white p-2 text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -2265,14 +2456,203 @@ export default function PortfolioStorage() {
               <div className="col-span-full bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center">
                 <p className="text-sm font-bold text-slate-500">
                   {myPortfolios.length === 0
-                    ? 'ยังไม่มีไฟล์ในคลัง — กด “+ เพิ่มรูปจากเครื่องสู่คลัง” หรืออัปโหลดด้านบนเพื่อเริ่มต้น'
+                    ? 'ยังไม่มีไฟล์ในคลัง — กด “+ อัปโหลดไฟล์” หรืออัปโหลดด้านบนเพื่อเริ่มต้น'
                     : `ยังไม่มีไฟล์ในหมวด “${activeCategory}” — เลือกหมวดอื่นหรือย้ายไฟล์เข้าหมวดนี้`}
                 </p>
               </div>
             )}
           </div>
+
+          {filteredPortfolios.length > VAULT_PAGE_SIZE && (
+            <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-4 shadow-sm">
+              <p className="text-xs font-bold text-slate-600">
+                แสดงรายการที่ {(curVaultPage - 1) * VAULT_PAGE_SIZE + 1}–
+                {Math.min(curVaultPage * VAULT_PAGE_SIZE, filteredPortfolios.length)} จากทั้งหมด {filteredPortfolios.length} รายการ
+                {' '}(หน้า {curVaultPage}/{totalVaultPages})
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => goVaultPage(curVaultPage - 1)}
+                  disabled={curVaultPage <= 1}
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
+                >
+                  ← หน้าก่อนหน้า
+                </button>
+                {Array.from({ length: totalVaultPages }, (_, idx) => idx + 1)
+                  .filter((p) => p === 1 || p === totalVaultPages || Math.abs(p - curVaultPage) <= 1)
+                  .reduce<(number | 'dots')[]>((acc, p, idx, arr) => {
+                    if (idx > 0 && p - (arr[idx - 1] as number) > 1) acc.push('dots');
+                    acc.push(p);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === 'dots' ? (
+                      <span key={`dots-${idx}`} className="px-1.5 text-xs font-bold text-slate-400">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => goVaultPage(item)}
+                        className={`h-8 min-w-[2rem] rounded-full px-2.5 text-xs font-extrabold transition-colors ${
+                          item === curVaultPage
+                            ? 'bg-[#141418] text-white shadow-sm'
+                            : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ),
+                  )}
+                <button
+                  type="button"
+                  onClick={() => goVaultPage(curVaultPage + 1)}
+                  disabled={curVaultPage >= totalVaultPages}
+                  className="rounded-full bg-[#141418] px-4 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#27272F] disabled:opacity-40"
+                >
+                  ดูภาพหน้าถัดไป →
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
+
+      {linkModalOpen && (
+        <div
+          onClick={() => !linkBusy && setLinkModalOpen(false)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={(e) => void handleCreateExternalLink(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-xl font-black text-slate-900">เพิ่มลิงก์ผลงานจากแหล่งภายนอก</h3>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  เช่น GitHub, Figma, Google Drive, YouTube หรือเว็บไซต์โปรเจกต์
+                </p>
+              </div>
+              <button type="button" onClick={() => setLinkModalOpen(false)} className="p-1.5 text-slate-400">✕</button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-extrabold text-slate-700">ชื่อผลงาน</label>
+              <input
+                type="text"
+                required
+                value={linkForm.title}
+                onChange={(e) => setLinkForm((p) => ({ ...p, title: e.target.value }))}
+                placeholder="เช่น ระบบจองห้องประชุมออนไลน์ (GitHub)"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-blue-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-extrabold text-slate-700">URL ลิงก์ภายนอก</label>
+              <input
+                type="url"
+                required
+                value={linkForm.url}
+                onChange={(e) => setLinkForm((p) => ({ ...p, url: e.target.value }))}
+                placeholder="https://github.com/..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-blue-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-extrabold text-slate-700">หมวดหมู่ผลงาน</label>
+              <select
+                value={linkForm.category}
+                onChange={(e) => setLinkForm((p) => ({ ...p, category: e.target.value as GalleryCategory }))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-blue-500 focus:bg-white"
+              >
+                {PORTFOLIO_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                checked={linkForm.isPublic}
+                onChange={(e) => setLinkForm((p) => ({ ...p, isPublic: e.target.checked }))}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              อนุญาตให้แสดงในแฟ้มสะสมผลงานสาธารณะ
+            </label>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button type="button" onClick={() => setLinkModalOpen(false)} className="rounded-full border border-slate-200 px-5 py-2.5 text-xs font-extrabold text-slate-600">
+                ยกเลิก
+              </button>
+              <button type="submit" disabled={linkBusy} className="rounded-full bg-[#141418] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#27272F] disabled:opacity-50">
+                {linkBusy ? 'กำลังบันทึก...' : 'บันทึกลิงก์ผลงาน'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingItem && (
+        <div
+          onClick={() => !editItemBusy && setEditingItem(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={(e) => void handleSaveItemEdit(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-xl font-black text-slate-900">แก้ไขข้อมูลผลงาน</h3>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">ปรับชื่อ หมวดหมู่ และสิทธิ์การเปิดเผยข้อมูล</p>
+              </div>
+              <button type="button" onClick={() => setEditingItem(null)} className="p-1.5 text-slate-400">✕</button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-extrabold text-slate-700">ชื่อผลงาน</label>
+              <input
+                type="text"
+                required
+                value={editItemForm.title}
+                onChange={(e) => setEditItemForm((p) => ({ ...p, title: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-blue-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-extrabold text-slate-700">หมวดหมู่ผลงาน</label>
+              <select
+                value={editItemForm.category}
+                onChange={(e) => setEditItemForm((p) => ({ ...p, category: e.target.value as GalleryCategory }))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-blue-500 focus:bg-white"
+              >
+                {PORTFOLIO_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                checked={editItemForm.isPublic}
+                onChange={(e) => setEditItemForm((p) => ({ ...p, isPublic: e.target.checked }))}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              เปิดเผยผลงานชิ้นนี้ในหน้าพอร์ตสาธารณะ (ยกเลิกเพื่อตั้งเป็นส่วนตัว)
+            </label>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button type="button" onClick={() => setEditingItem(null)} className="rounded-full border border-slate-200 px-5 py-2.5 text-xs font-extrabold text-slate-600">
+                ยกเลิก
+              </button>
+              <button type="submit" disabled={editItemBusy} className="rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white hover:bg-blue-700 disabled:opacity-50">
+                {editItemBusy ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }

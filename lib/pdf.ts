@@ -1,8 +1,64 @@
-// Shared client-side PDF export used by the resume builder.
-// Renders an element with html2canvas-pro and slices long content across A4 pages.
-// Enforces a 5 MB output limit to prevent excessively large PDFs.
+// Shared client-side PDF export used across resume, admin summary reports, and advisor reports.
+// Renders an element with html2canvas-pro, converts Tailwind v4 modern CSS colors (oklch/lab)
+// into rgb() so html2canvas never crashes, and slices long content across A4 pages.
 
 const MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const HAS_MODERN_COLOR = /(?:oklch|oklab|lab|lch|color)\(/i;
+const MODERN_COLOR_FN = /\b(?:oklch|oklab|lab|lch|color)\([^)]*\)/gi;
+
+const COLOR_PROPS = [
+  'color',
+  'background-color',
+  'background-image',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'outline-color',
+  'fill',
+  'stroke',
+  'box-shadow',
+] as const;
+
+let colorProbeCanvas: HTMLCanvasElement | null = null;
+let colorProbeCtx: CanvasRenderingContext2D | null = null;
+
+function modernColorToRgb(value: string): string {
+  if (typeof document === 'undefined') return value;
+  if (!colorProbeCanvas) {
+    colorProbeCanvas = document.createElement('canvas');
+    colorProbeCanvas.width = 1;
+    colorProbeCanvas.height = 1;
+    colorProbeCtx = colorProbeCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  const ctx = colorProbeCtx;
+  if (!ctx) return value;
+  ctx.fillStyle = '#010203';
+  ctx.fillStyle = value;
+  if (ctx.fillStyle === '#010203') return value;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillRect(0, 0, 1, 1);
+  const px = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+}
+
+function sanitizeClonedColors(element: HTMLElement, clone: Document): void {
+  const originals = Array.from(element.querySelectorAll<HTMLElement>('*'));
+  const clones = Array.from(clone.querySelectorAll<HTMLElement>('*'));
+  const limit = Math.min(originals.length, clones.length);
+  for (let i = 0; i < limit; i++) {
+    const computed = getComputedStyle(originals[i]);
+    for (const prop of COLOR_PROPS) {
+      const value = computed.getPropertyValue(prop);
+      if (value && HAS_MODERN_COLOR.test(value)) {
+        clones[i].style.setProperty(
+          prop,
+          value.replace(MODERN_COLOR_FN, (match) => modernColorToRgb(match)),
+        );
+      }
+    }
+  }
+}
 
 /** Render an element into an A4 PDF blob (used by download + mobile share). */
 export async function renderElementAsPdfBlob(element: HTMLElement): Promise<Blob> {
@@ -24,7 +80,12 @@ export async function renderElementAsPdfBlob(element: HTMLElement): Promise<Blob
     });
 
     await document.fonts?.ready;
-    const canvas = await html2canvas(element, { scale: 2, backgroundColor: '#ffffff' });
+    const canvas = await html2canvas(element, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      onclone: (doc) => sanitizeClonedColors(element, doc),
+    });
     const imgData = canvas.toDataURL('image/png');
     const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
     const pageW = pdf.internal.pageSize.getWidth();
@@ -45,18 +106,28 @@ export async function renderElementAsPdfBlob(element: HTMLElement): Promise<Blob
         const slice = document.createElement('canvas');
         slice.width = canvas.width;
         slice.height = sliceH;
-        slice.getContext('2d')?.drawImage(canvas, 0, done, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+        slice
+          .getContext('2d')
+          ?.drawImage(canvas, 0, done, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
         if (!first) pdf.addPage();
-        pdf.addImage(slice.toDataURL('image/png'), 'PNG', margin, margin, imgW, (sliceH * imgW) / canvas.width);
+        pdf.addImage(
+          slice.toDataURL('image/png'),
+          'PNG',
+          margin,
+          margin,
+          imgW,
+          (sliceH * imgW) / canvas.width,
+        );
         done += sliceH;
         first = false;
       }
     }
 
-    // Estimate output size and enforce 5 MB limit
     const pdfBytes = pdf.output('arraybuffer');
     if (pdfBytes.byteLength > MAX_PDF_SIZE_BYTES) {
-      throw new Error(`ไฟล์ PDF ใหญ่เกิน 5 MB (${Math.round(pdfBytes.byteLength / 1024 / 1024)} MB) ลดเนื้อหาในเรซูเม่แล้วลองใหม่`);
+      throw new Error(
+        `ไฟล์ PDF ใหญ่เกิน 5 MB (${Math.round(pdfBytes.byteLength / 1024 / 1024)} MB) กรุณาลดจำนวนรายการแล้วลองใหม่`,
+      );
     }
 
     return new Blob([pdfBytes], { type: 'application/pdf' });

@@ -43,7 +43,7 @@ const features = [
   {
     title: 'วิเคราะห์เส้นทางอาชีพ',
     description: 'แดชบอร์ดสรุปคะแนนทักษะ 6 มิติ ความพร้อมต่อสายอาชีพ และทักษะยอดนิยม ในรูปแบบกราฟที่อ่านง่าย',
-    href: '/analytics',
+    href: '/main',
     cta: 'ดูแดชบอร์ดอาชีพ',
     accent: 'from-amber-500 to-orange-600',
     icon: (
@@ -133,17 +133,10 @@ export default function LandingPage() {
     : null;
 
   return (
-    <div className="min-h-screen bg-[#f7f9ff] text-slate-900">
+    <div className="min-h-screen bg-mesh text-slate-900">
       <main>
         {/* ================= HERO SECTION (2-COLUMN WITH TILTED SHOWCASE) ================= */}
         <section className="relative overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              backgroundImage:
-                'radial-gradient(at 82% 12%, #dbeafe 0px, transparent 55%), radial-gradient(at 12% 82%, #ede9fe 0px, transparent 52%), radial-gradient(at 48% 68%, #fef3c7 0px, transparent 48%)',
-            }}
-          />
           <div className="relative mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
             <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
               {/* ฝั่งซ้าย: หัวข้อและปุ่ม CTA */}
@@ -182,7 +175,7 @@ export default function LandingPage() {
                   <div className="mt-9 flex flex-col justify-center gap-4 sm:flex-row lg:justify-start">
                     <Link
                       href="/main"
-                      className="inline-flex items-center justify-center gap-2 rounded-full bg-blue-600 px-7 py-3.5 text-base font-extrabold text-white shadow-xl shadow-blue-600/25 transition-all hover:bg-blue-700 active:scale-95"
+                      className="inline-flex items-center justify-center gap-2 rounded-full bg-[#141418] px-7 py-3.5 text-base font-extrabold text-white shadow-xl shadow-zinc-950/15 transition-all hover:bg-[#27272F] active:scale-95"
                     >
                       เริ่มต้นวิเคราะห์ผลงาน
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="h-5 w-5">
@@ -283,16 +276,16 @@ export default function LandingPage() {
         </section>
 
         {/* ================= HOW IT WORKS ================= */}
-        <section id="how-it-works" className="bg-white py-20">
+        <section id="how-it-works" className="bg-white/75 backdrop-blur-md py-20 border-y border-[#EBC7B2]/60">
           <div className="mx-auto max-w-7xl px-4 md:px-8">
             <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-600">เริ่มต้นได้ใน 3 ขั้นตอน</p>
+              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-blue-600">เริ่มต้นได้ใน 3 ขั้นตอน</p>
               <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-900 md:text-4xl">จากผลงานสู่โอกาส</h2>
             </div>
             <div className="mt-12 grid gap-6 md:grid-cols-3">
               {steps.map((step) => (
-                <div key={step.number} className="relative rounded-3xl border border-slate-200/80 bg-[#f8faff] p-7">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900 text-sm font-black text-white">{step.number}</span>
+                <div key={step.number} className="relative rounded-3xl border border-slate-200/80 bg-white/95 p-7 shadow-xs">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[#141418] text-sm font-black text-white">{step.number}</span>
                   <h3 className="mt-5 text-lg font-extrabold text-slate-900">{step.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-slate-600">{step.detail}</p>
                 </div>

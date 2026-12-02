@@ -49,42 +49,20 @@ const DEMO_SHARE_URL = `${typeof window !== 'undefined' ? window.location.origin
 
 export default function ResumeDemoPage() {
   return (
-    <div className="min-h-screen bg-[#f7f9ff] text-slate-800">
-      <header className="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-40">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-                <path d="M19.5 21a3 3 0 003-3v-4.5a3 3 0 00-3-3h-15a3 3 0 00-3 3V18a3 3 0 003 3h15zM1.5 10.146V6a3 3 0 013-3h5.379a2.25 2.25 0 011.59.659l2.122 2.121c.14.141.331.22.53.22H19.5a3 3 0 013 3v1.146A4.483 4.483 0 0019.5 9h-15a4.483 4.483 0 00-3 1.146z" />
-              </svg>
-            </span>
-            <span className="text-lg font-black tracking-tight text-slate-900">
-              LRU <span className="text-blue-600">Portfolio</span>
-            </span>
-          </Link>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-extrabold text-blue-700">
-              โหมดสาธิต
-            </span>
-            <Link href="/resume" className="rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white transition-colors hover:bg-blue-700">
-              สร้างเรซูเม่ของคุณ
-            </Link>
-          </div>
-        </div>
-      </header>
-
+    <div className="min-h-screen bg-mesh text-slate-800">
       <main className="mx-auto max-w-5xl px-4 py-8 md:px-8 md:py-10">
         <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-violet-600">Resume Demo</p>
+            <span className="inline-flex items-center rounded-full border border-blue-200 bg-white/90 px-3 py-1 text-xs font-extrabold text-blue-700">
+              โหมดสาธิต · ตัวอย่างเรซูเม่
+            </span>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-900 md:text-4xl">ตัวอย่างเรซูเม่สาธิต</h1>
             <p className="mt-2 max-w-2xl text-sm font-medium text-slate-500">
               นี่คือตัวอย่างเรซูเม่ที่สร้างจากระบบ ผู้ประกอบการสามารถสแกน QR Code เพื่อดูโปรไฟล์ได้ทันที
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/resume" className="rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-blue-700">
+            <Link href="/resume" className="rounded-full bg-[#141418] px-5 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-[#27272F]">
               สร้างเรซูเม่จริง
             </Link>
             <Link href="/jobs" className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-xs font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700">

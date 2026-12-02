@@ -2,12 +2,23 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Briefcase, FileText, FolderCheck, PieChart, QrCode, Search, Sparkles } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Briefcase,
+  CheckCircle2,
+  FileText,
+  FolderOpen,
+  MapPin,
+  QrCode,
+  Search,
+  Sparkles,
+} from 'lucide-react';
 import LandingPage from './LandingPage';
 import type { MyAnalysisRow } from '../lib/profiles';
-import type { Job, JobMatch } from '../lib/platform.types';
+import type { Job } from '../lib/platform.types';
 import { rankJobs, uniqueSkills } from '../lib/jobMatching';
-import { loadResumeDraft } from '../lib/resume';
+import { emptyResume, loadResumeDraft, resumeSharePath } from '../lib/resume';
+import { CAREER_OPTIONS } from '../lib/careers';
 
 type AuthState = 'checking' | 'signedOut' | 'signedIn';
 
@@ -16,106 +27,50 @@ interface JobPreview {
   title: string;
   company: string;
   location: string;
+  applyUrl: string;
+  matchPct: number | null;
+  matchedSkills: string[];
   matchScore: number;
 }
 
-const AXIS_LABELS: { key: keyof NonNullable<MyAnalysisRow['radar_scores']>; label: string }[] = [
+const SKILL_AXES: { key: keyof NonNullable<MyAnalysisRow['radar_scores']>; label: string }[] = [
   { key: 'technical', label: 'ทักษะเทคนิค' },
   { key: 'soft', label: 'ทักษะทั่วไป' },
   { key: 'management', label: 'การบริหารจัดการ' },
-  { key: 'accuracy', label: 'ความแม่นยำของข้อมูล' },
   { key: 'communication', label: 'การสื่อสาร' },
   { key: 'creativity', label: 'ความคิดสร้างสรรค์' },
 ];
 
-const WORKFLOW_STEPS = [
-  {
-    step: '1',
-    title: 'วิเคราะห์พอร์ตด้วย AI',
-    desc: 'อัปโหลดผลงานให้ AI สรุปทักษะและเส้นทางอาชีพ',
-    href: '/main',
-    accent: 'from-blue-600 to-indigo-600',
-    iconClass: 'bg-blue-50 text-blue-600',
-    Icon: Sparkles,
-  },
-  {
-    step: '2',
-    title: 'จับคู่ตำแหน่งงาน',
-    desc: 'ดูงานที่ตรงกับทักษะและสายอาชีพของคุณ',
-    href: '/jobs',
-    accent: 'from-emerald-500 to-teal-600',
-    iconClass: 'bg-emerald-50 text-emerald-600',
-    Icon: Briefcase,
-  },
-  {
-    step: '3',
-    title: 'สร้างเรซูเม่ & QR',
-    desc: 'เรซูเม่พร้อมลิงก์สาธารณะและ QR Code แชร์ผู้ประกอบการ',
-    href: '/resume',
-    accent: 'from-violet-600 to-fuchsia-600',
-    iconClass: 'bg-violet-50 text-violet-600',
-    Icon: FileText,
-  },
-  {
-    step: '4',
-    title: 'วิเคราะห์ความพร้อมอาชีพ',
-    desc: 'แดชบอร์ดคะแนน 6 มิติและความพร้อมรายสายงาน',
-    href: '/analytics',
-    accent: 'from-amber-500 to-orange-600',
-    iconClass: 'bg-amber-50 text-amber-600',
-    Icon: PieChart,
-  },
+const ONBOARDING_STEPS = [
+  { step: '1', title: 'วิเคราะห์พอร์ตด้วย AI', desc: 'อัปโหลดผลงานให้ AI สรุปทักษะและสายอาชีพ', href: '/main', Icon: Sparkles },
+  { step: '2', title: 'จับคู่ตำแหน่งงาน', desc: 'ดูตำแหน่งงานที่ตรงกับทักษะและพื้นที่ของคุณ', href: '/jobs', Icon: Briefcase },
+  { step: '3', title: 'สร้างเรซูเม่ & QR', desc: 'สร้างลิงก์สาธารณะพร้อม QR Code แชร์ผู้ประกอบการ', href: '/resume', Icon: FileText },
 ];
 
-// Bilingual aliases so a Thai recommended role (e.g. นักพัฒนาเว็บฟรอนต์เอนด์)
-// also matches English-titled cached postings (frontend / react / developer…).
+const FRONTEND_KEYWORDS = [
+  'frontend', 'front-end', 'web developer', 'นักพัฒนาเว็บไซต์', 'โปรแกรมเมอร์',
+  'software', 'react', 'next.js', 'javascript', 'typescript', 'html', 'css', 'ui', 'it',
+];
+
 const ROLE_ALIASES: Record<string, string[]> = {
-  frontend: ['frontend', 'front-end', 'react', 'next.js', 'developer', 'web developer'],
-  'front-end': ['frontend', 'react', 'next.js', 'developer'],
-  backend: ['backend', 'back-end', 'server', 'api', 'developer'],
-  'full stack': ['full stack', 'fullstack', 'developer', 'software'],
-  'fullstack': ['full stack', 'developer', 'software'],
-  developer: ['developer', 'programmer', 'software', 'coding'],
-  programmer: ['programmer', 'developer', 'software'],
+  frontend: FRONTEND_KEYWORDS,
+  'front-end': FRONTEND_KEYWORDS,
+  'ส่วนหน้า': FRONTEND_KEYWORDS,
+  'นักพัฒนาเว็บไซต์': FRONTEND_KEYWORDS,
+  'เว็บ': ['web', 'web developer', 'frontend', 'developer', 'react', 'html', 'css', 'javascript', 'typescript', 'it'],
+  'นักพัฒนา': ['developer', 'software', 'programmer', 'engineer', 'it', 'web developer'],
+  backend: ['backend', 'back-end', 'server', 'api', 'developer', 'node'],
+  'หลังบ้าน': ['backend', 'api', 'server', 'node', 'sql'],
+  fullstack: ['full stack', 'fullstack', 'developer', 'software'],
   'software engineer': ['software', 'developer', 'engineer', 'programmer'],
-  เว็บ: ['web', 'frontend', 'developer'],
-  'นักพัฒนา': ['developer', 'software', 'programmer'],
-  react: ['react', 'frontend', 'javascript'],
-  'next.js': ['next.js', 'nextjs', 'react', 'frontend'],
-  nextjs: ['next.js', 'react', 'frontend'],
-  data: ['data', 'analyst', 'scientist', 'analytics'],
-  'data analyst': ['data', 'analyst', 'analytics'],
-  'data scientist': ['data', 'scientist', 'analytics', 'machine learning'],
-  บัญชี: ['accountant', 'accounting', 'audit', 'บัญชี'],
-  accountant: ['accountant', 'accounting', 'audit', 'finance'],
-  การเงิน: ['finance', 'financial', 'accounting'],
-  การตลาด: ['marketing', 'digital marketing', 'การตลาด'],
-  marketing: ['marketing', 'digital marketing', 'seo', 'social media'],
-  ครู: ['teacher', 'lecturer', 'education', 'ครู', 'อาจารย์'],
-  teacher: ['teacher', 'lecturer', 'education', 'tutor'],
-  อาจารย์: ['lecturer', 'teacher', 'education', 'อาจารย์'],
-  พยาบาล: ['nurse', 'พยาบาล', 'healthcare', 'hospital'],
-  nurse: ['nurse', 'พยาบาล', 'healthcare'],
-  สุขภาพ: ['health', 'healthcare', 'medical', 'hospital'],
-  ออกแบบ: ['design', 'graphic', 'ux', 'ui', 'ออกแบบ'],
-  designer: ['designer', 'design', 'ux', 'ui', 'graphic'],
-  'graphic design': ['graphic', 'design', 'illustrator', 'photoshop'],
-  'ux': ['ux', 'ui', 'designer', 'experience'],
-  'ui': ['ui', 'ux', 'designer', 'interface'],
-  ท่องเที่ยว: ['hospitality', 'hotel', 'tourism', 'ท่องเที่ยว'],
-  hospitality: ['hospitality', 'hotel', 'tourism', 'restaurant'],
-  โยธา: ['civil', 'engineer', 'construction', 'โยธา'],
-  'civil engineer': ['civil', 'engineer', 'construction', 'โยธา'],
-  เครื่องกล: ['mechanical', 'engineer', 'machinery', 'เครื่องกล'],
-  'mechanical engineer': ['mechanical', 'engineer', 'machinery'],
-  'hr': ['hr', 'human resources', 'recruitment', 'บุคคล'],
-  'human resources': ['hr', 'human resources', 'recruitment'],
-  'ทรัพยากรบุคคล': ['hr', 'human resources', 'recruitment'],
-  โลจิสติกส์: ['logistics', 'supply chain', 'โลจิสติกส์'],
-  logistics: ['logistics', 'supply chain', 'warehouse'],
-  ไอที: ['it', 'software', 'developer', 'data', 'cybersecurity'],
-  'it support': ['it', 'support', 'helpdesk', 'sysadmin'],
-  cybersecurity: ['cybersecurity', 'security', 'infosec'],
+  data: ['data', 'analyst', 'scientist', 'analytics', 'sql'],
+  'บัญชี': ['accountant', 'accounting', 'audit', 'finance'],
+  'การตลาด': ['marketing', 'digital marketing', 'seo', 'content'],
+  'ครู': ['teacher', 'lecturer', 'education'],
+  'พยาบาล': ['nurse', 'healthcare', 'hospital'],
+  'ออกแบบ': ['design', 'graphic', 'ux', 'ui'],
+  hr: ['hr', 'human resources', 'recruitment'],
+  'โลจิสติกส์': ['logistics', 'supply chain', 'warehouse'],
 };
 
 function expandNeedles(raw: string[]): string[] {
@@ -138,15 +93,60 @@ function toScore(value: unknown): number {
   return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : 0;
 }
 
+// jobs.career_en stores canonical English values (CAREER_OPTIONS). Map the
+// analysis row's career/career_en (which may be a Thai label or free text)
+// back to that canonical value so computeJobMatch's +20 career bonus applies.
+const CAREER_VALUE_LOOKUP = new Map<string, string>();
+for (const c of CAREER_OPTIONS) {
+  CAREER_VALUE_LOOKUP.set(c.value, c.value);
+  CAREER_VALUE_LOOKUP.set(c.label, c.value);
+}
+
+function resolveCareerEn(row: MyAnalysisRow | null): string | null {
+  if (!row) return null;
+  const en = typeof row.career_en === 'string' ? row.career_en.trim() : '';
+  if (en) return CAREER_VALUE_LOOKUP.get(en) ?? en;
+  const th = typeof row.career === 'string' ? row.career.trim() : '';
+  return th ? CAREER_VALUE_LOOKUP.get(th) ?? null : null;
+}
+
+function WarmRibbonAccent({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 420 220"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id="ribbon-warm-a" x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#6B1D5E" />
+          <stop offset="38%" stopColor="#D91B5C" />
+          <stop offset="72%" stopColor="#F97316" />
+          <stop offset="100%" stopColor="#FBBF24" />
+        </linearGradient>
+        <linearGradient id="ribbon-warm-b" x1="0%" y1="90%" x2="95%" y2="10%">
+          <stop offset="0%" stopColor="#4C1D95" />
+          <stop offset="45%" stopColor="#E11D48" />
+          <stop offset="100%" stopColor="#FB923C" />
+        </linearGradient>
+      </defs>
+      <path d="M-20 230 C 40 120, 110 70, 175 110 C 245 152, 290 215, 390 225" stroke="url(#ribbon-warm-b)" strokeWidth="26" strokeLinecap="round" opacity="0.88" />
+      <path d="M-10 235 C 55 100, 130 48, 200 95 C 270 142, 315 212, 405 220" stroke="url(#ribbon-warm-a)" strokeWidth="18" strokeLinecap="round" opacity="0.92" />
+      <path d="M10 238 C 72 88, 152 36, 224 88 C 292 138, 340 205, 420 218" stroke="#FDBA74" strokeWidth="7" strokeLinecap="round" opacity="0.7" />
+      <path d="M-30 222 C 25 142, 92 98, 150 132 C 215 170, 260 220, 350 228" stroke="#831843" strokeWidth="14" strokeLinecap="round" opacity="0.75" />
+    </svg>
+  );
+}
+
 export default function PostLoginDashboard() {
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [profileName, setProfileName] = useState('');
   const [latest, setLatest] = useState<MyAnalysisRow | null>(null);
   const [portfolioCount, setPortfolioCount] = useState<number | null>(null);
-  const [resumeExists, setResumeExists] = useState<boolean | null>(null);
+  const [resumeExists, setResumeExists] = useState<boolean>(false);
+  const [publicResumeUrl, setPublicResumeUrl] = useState<string | null>(null);
   const [topJobs, setTopJobs] = useState<JobPreview[]>([]);
-  const [matches, setMatches] = useState<JobMatch[] | null>(null);
-  const [userSkillCount, setUserSkillCount] = useState(0);
   const [dataReady, setDataReady] = useState(false);
 
   useEffect(() => {
@@ -163,20 +163,20 @@ export default function PostLoginDashboard() {
         }
         setAuthState('signedIn');
 
-        const [analyses, portfolios, profile, resumeRows, board] = await Promise.all([
+        const [analyses, portfolios, profile, savedResume, board] = await Promise.all([
           import('../lib/profiles').then((m) => m.listMyAnalyses(user.id)).catch(() => [] as MyAnalysisRow[]),
           import('../lib/profiles').then((m) => m.listMyPortfolios(user.id)).catch(() => []),
           import('../lib/profiles').then((m) => m.getMyProfile(user.id)).catch(() => null),
           (async () => {
             try {
               const { supabase } = await import('../lib/supabaseClient');
-              // `.select('*')` + head count — never names optional columns.
-              const { count, error } = await supabase
+              const { data } = await supabase
                 .from('resumes')
-                .select('*', { count: 'exact', head: true })
-                .eq('user_id', user.id);
-              if (error) return null;
-              return (count ?? 0) > 0;
+                .select('*')
+                .eq('user_id', user.id)
+                .order('updated_at', { ascending: false })
+                .limit(1);
+              return (data?.[0] as Record<string, unknown> | undefined) ?? null;
             } catch {
               return null;
             }
@@ -184,124 +184,115 @@ export default function PostLoginDashboard() {
           import('../lib/jobs').then((m) => m.loadJobBoard()).catch(() => ({ jobs: [] as Job[], companies: [], source: 'db' as const })),
         ]);
 
+        const latestAnalysis = analyses[0] ?? null;
+        const jobQs = new URLSearchParams();
+        const roleHint =
+          latestAnalysis?.recommended_role ||
+          latestAnalysis?.career_en ||
+          latestAnalysis?.career ||
+          '';
+        if (roleHint) jobQs.set('matchRole', roleHint);
+        if (latestAnalysis?.skills?.length) {
+          jobQs.set('matchSkills', latestAnalysis.skills.slice(0, 8).join(','));
+        }
+        const apiJobs = await fetch(`/api/jobs?${jobQs.toString()}`, { cache: 'no-store' })
+          .then((res) => (res.ok ? (res.json() as Promise<{ jobs?: Job[] }>) : { jobs: [] }))
+          .then((d) => d.jobs ?? [])
+          .catch(() => [] as Job[]);
+
         if (cancelled) return;
         const latestRow = analyses[0] ?? null;
+        const draft = loadResumeDraft();
+
         setLatest(latestRow);
         setPortfolioCount(portfolios.length);
-        setResumeExists(resumeRows);
         setProfileName(profile?.name ?? '');
 
-        // Match jobs against the latest recommended role / keywords (bilingual).
+        const hasSavedResume = Boolean(savedResume);
+        const hasDraftContent = Boolean(
+          draft &&
+            (draft.fullName.trim() ||
+              draft.skills.length > 0 ||
+              draft.experiences.length > 0 ||
+              draft.education.length > 0),
+        );
+        setResumeExists(hasSavedResume || hasDraftContent);
+
+        if (savedResume && savedResume.is_public !== false) {
+          const id = typeof savedResume.id === 'string' ? savedResume.id : null;
+          const slug = typeof savedResume.slug === 'string' ? savedResume.slug : null;
+          if (id || slug) {
+            setPublicResumeUrl(resumeSharePath(draft ?? emptyResume(), slug, id));
+          }
+        }
+
+        const poolMap = new Map<string, Job>();
+        for (const job of [...(board.jobs ?? []), ...apiJobs]) {
+          const key = `${job.title.trim().toLowerCase()}|${(job.company?.name ?? '').trim().toLowerCase()}`;
+          if (key && !poolMap.has(key)) poolMap.set(key, job);
+        }
+        const jobPool = [...poolMap.values()];
+
         const needles = expandNeedles([
           latestRow?.recommended_role ?? '',
           latestRow?.career ?? '',
           latestRow?.career_en ?? '',
           ...(latestRow?.job_keywords ?? []),
         ]);
-
-        const scoreJobText = (text: string) => {
-          const hay = text.toLowerCase();
-          let score = 0;
-          for (const n of needles) {
-            if (n && hay.includes(n)) score += n.includes(' ') ? 3 : 2;
-          }
-          return score;
-        };
-
-        const previews: JobPreview[] = [];
-        for (const job of board.jobs ?? []) {
-          const text = `${job.title} ${job.description ?? ''} ${job.company?.name ?? ''} ${job.location ?? ''} ${job.career_en ?? ''}`;
-          const matchScore = scoreJobText(text);
-          if (matchScore > 0) {
-            previews.push({
-              key: `db-${job.id}`,
-              title: job.title,
-              company: job.company?.name ?? 'ไม่ระบุบริษัท',
-              location: job.location || 'ไม่ระบุพื้นที่',
-              matchScore,
-            });
-          }
-        }
-
-        // Pseudo-Job rows for every cached external posting so rankJobs can
-        // score them with the same bilingual text matching as DB jobs.
-        const pseudoCacheJobs: Job[] = [];
-        try {
-          const { supabase } = await import('../lib/supabaseClient');
-          const { data: cacheRows } = await supabase
-            .from('job_search_cache')
-            .select('jobs_payload')
-            .order('updated_at', { ascending: false })
-            .limit(20);
-          const seen = new Set(previews.map((p) => p.title.toLowerCase()));
-          let cacheIdx = 0;
-          for (const row of cacheRows ?? []) {
-            const payload = (row as { jobs_payload?: unknown }).jobs_payload;
-            if (!Array.isArray(payload)) continue;
-            for (const item of payload as Record<string, unknown>[]) {
-              const title = typeof item.title === 'string' ? item.title : '';
-              if (!title) continue;
-              const company = typeof item.company === 'string' ? item.company : '';
-              const location = typeof item.location === 'string' ? item.location : '';
-              const description = typeof item.description === 'string' ? item.description : '';
-              const employmentType = typeof item.employment_type === 'string' ? item.employment_type : '';
-              if (pseudoCacheJobs.length < 150) {
-                pseudoCacheJobs.push({
-                  id: `cache-${cacheIdx++}`,
-                  company_id: '',
-                  title,
-                  description: `${company} ${description}`.trim(),
-                  responsibilities: [],
-                  location: location || 'ไม่ระบุพื้นที่',
-                  work_mode: 'onsite',
-                  employment_type: employmentType,
-                  required_skills: [],
-                  nice_to_have: [],
-                  career_en: null,
-                  salary_range: null,
-                  apply_url: null,
-                  is_active: true,
-                  source: 'live-api',
-                });
-              }
-              if (seen.has(title.toLowerCase())) continue;
-              const text = [title, company, location, description, employmentType].join(' ');
-              const matchScore = scoreJobText(text);
-              if (matchScore > 0) {
-                seen.add(title.toLowerCase());
-                previews.push({
-                  key: `cache-${title}`,
-                  title,
-                  company: company || 'ไม่ระบุบริษัท',
-                  location: location || 'ไม่ระบุพื้นที่',
-                  matchScore,
-                });
-              }
-            }
-          }
-        } catch {
-          // cache table optional — DB jobs alone are enough
-        }
-
-        // ---- ความพร้อมสู่ตลาดงาน: real % match across jobs + job_search_cache ----
-        const resumeDraft = loadResumeDraft();
         const userSkills = uniqueSkills([
           ...(latestRow?.skills ?? []),
-          ...(resumeDraft?.skills ?? []),
+          ...(draft?.skills ?? []),
           latestRow?.recommended_role ?? '',
           latestRow?.career ?? '',
           ...(latestRow?.job_keywords ?? []),
+          ...needles,
         ]);
-        const computedMatches = rankJobs([...(board.jobs ?? []), ...pseudoCacheJobs], {
-          userSkills,
-          preferredCareer: latestRow?.career_en ?? null,
-          preferredLocation: resumeDraft?.location ?? '',
-        });
-        setUserSkillCount(userSkills.length);
-        setMatches(computedMatches);
 
-        previews.sort((a, b) => b.matchScore - a.matchScore);
-        setTopJobs(previews.slice(0, 3));
+        // Same scoring as app/jobs/page.tsx: rankJobs() with career + skills,
+        // then keep only genuinely relevant matches (score >= 20).
+        const ranked = rankJobs(jobPool, {
+          userSkills,
+          preferredCareer: resolveCareerEn(latestRow),
+          preferredLocation: draft?.location ?? '',
+        });
+
+        // Keep score >= 20; if fewer than 3 qualify, top up with score >= 10
+        // jobs whose text hits IT/Web/Tech keywords (ranked is already score DESC).
+        let relevantJobs = ranked.filter((match) => match.score >= 20);
+        if (relevantJobs.length < 3) {
+          const TECH_JOB_RE =
+            /(frontend|front-end|web\s*dev|developer|dev\b|โปรแกรม|นักพัฒนา|ซอฟต์แวร์|software|programmer|react|next\.?js|javascript|typescript|\bhtml\b|\bcss\b|vue|angular|node\.?js|tech|ไอที|เทคโนโลยี|คอมพิวเตอร์|\bit\b)/i;
+          const nearMatches = ranked.filter(
+            (match) =>
+              match.score >= 10 &&
+              match.score < 20 &&
+              TECH_JOB_RE.test(
+                `${match.job.title} ${match.job.description ?? ''} ${match.job.company?.name ?? ''} ${match.job.career_en ?? ''}`,
+              ),
+          );
+          relevantJobs = [...relevantJobs, ...nearMatches];
+        }
+        relevantJobs = relevantJobs.slice(0, 3);
+
+        setTopJobs(
+          relevantJobs.map((match) => {
+            const companyName = match.job.company?.name ?? 'ไม่ระบุบริษัท';
+            const rawUrl = (match.job.apply_url || match.job.company?.website || '').trim();
+            const fallbackUrl = `https://www.google.com/search?q=${encodeURIComponent(
+              `${match.job.title} ${companyName !== 'ไม่ระบุบริษัท' ? companyName : ''} สมัครงาน`.trim(),
+            )}`;
+            return {
+              key: `job-${match.job.id}-${match.job.title}`,
+              title: match.job.title,
+              company: companyName,
+              location: match.job.location || 'ไม่ระบุพื้นที่',
+              applyUrl: rawUrl || fallbackUrl,
+              matchPct: match.score,
+              matchedSkills: match.matchedSkills.slice(0, 3),
+              matchScore: match.score,
+            };
+          }),
+        );
         setDataReady(true);
       } catch {
         if (!cancelled) setAuthState('signedOut');
@@ -314,341 +305,361 @@ export default function PostLoginDashboard() {
   }, []);
 
   if (authState !== 'signedIn') {
-    // Guests (and the brief auth check) see the exact original landing page.
     return <LandingPage />;
   }
 
   const scores = latest?.radar_scores ?? null;
-  const topAxis = scores
-    ? AXIS_LABELS.map((a) => ({ ...a, value: toScore(scores[a.key]) })).sort((a, b) => b.value - a.value)[0]
-    : null;
-  const recommendedRole = latest?.recommended_role ?? latest?.career ?? null;
-
-  // ความพร้อมสู่ตลาดงาน — computed from rankJobs over jobs + job_search_cache.
-  const strongMatches = matches?.filter((m) => m.score >= 60).length ?? 0;
-  const averageScore = matches?.length
-    ? Math.round(matches.reduce((sum, m) => sum + m.score, 0) / matches.length)
-    : 0;
-  const topMatch = matches && matches.length > 0 ? matches[0] : null;
-  const lowAxes = scores
-    ? AXIS_LABELS.filter((a) => {
-        const v = toScore(scores[a.key]);
-        return v > 0 && v < 60;
-      }).map((a) => a.label)
+  const skillAxes = scores
+    ? SKILL_AXES.map((a) => ({ ...a, value: toScore(scores[a.key]) }))
     : [];
-  const suggestedSkills = [
-    ...new Set([...lowAxes, ...(matches ?? []).slice(0, 5).flatMap((m) => m.missingSkills)]),
-  ].slice(0, 8);
-  const scoreByTitle = new Map((matches ?? []).map((m) => [m.job.title.trim().toLowerCase(), m.score]));
+  const topSkillAxis = [...skillAxes].sort((a, b) => b.value - a.value)[0] ?? null;
+  const evidenceConfidence = scores ? toScore(scores.accuracy) : null;
+  const recommendedRole = latest?.recommended_role ?? latest?.career ?? null;
+  const topExtractedSkills = (latest?.skills ?? []).slice(0, 6);
+  const showOnboarding = dataReady && (!latest || !resumeExists);
 
   return (
-    <div className="min-h-screen bg-[#f7f9ff] text-slate-900">
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
-        {/* ============ 1. EXECUTIVE HERO BANNER + KPI CARDS ============ */}
-        <section>
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 p-6 text-white shadow-lg shadow-blue-600/15 sm:p-8">
-            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-indigo-300/20 blur-2xl" />
-            <div className="relative">
-              <span className="inline-flex items-center rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.15em] text-blue-50">
-                แดชบอร์ดภาพรวมพอร์ตโฟลิโอ
-              </span>
-              <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">
+    <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(ellipse_at_top_left,_#FFF2E6_0%,_#FBDCC8_44%,_#F7CBB4_78%,_#FCE4D4_100%)] text-zinc-950">
+      {/* Subtle warm ambient corner wave matching the Trendverse palette */}
+      <WarmRibbonAccent className="pointer-events-none fixed bottom-0 left-0 z-0 h-56 w-[420px] opacity-25 sm:h-72 sm:w-[540px]" />
+
+      <main className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+        {/* ============ 1. WARM PEACH & OBSIDIAN WORKSPACE HEADER ============ */}
+        <section className="relative overflow-hidden rounded-3xl border border-[#EBC7B2]/80 bg-white/75 p-6 shadow-[0_12px_36px_rgba(124,45,18,0.07)] backdrop-blur-md sm:p-8">
+          <WarmRibbonAccent className="pointer-events-none -bottom-8 -right-6 absolute h-40 w-72 opacity-80 sm:h-48 sm:w-80" />
+
+          <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+            <div className="min-w-0 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FBCFE8] bg-[#FFF0F6] px-3 py-1 text-xs font-bold text-[#9D174D]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  ภาพรวมพอร์ตโฟลิโอ
+                </span>
+                {recommendedRole && (
+                  <span className="inline-flex items-center rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1 text-xs font-bold text-[#C2410C]">
+                    สายงานแนะนำ: {recommendedRole}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-2xl font-black tracking-tight text-zinc-950 sm:text-3xl">
                 สวัสดี, {profileName || 'ผู้ใช้งาน'}
               </h1>
-              <p className="mt-1.5 max-w-xl text-sm font-medium text-blue-100">
+              <p className="max-w-xl text-sm font-medium text-zinc-600">
                 {latest
-                  ? `ผลวิเคราะห์ล่าสุดแนะนำสายงาน: ${recommendedRole ?? latest.career ?? 'กำลังประมวลผล'} — พร้อมใช้ทุกเครื่องมือได้เลย`
-                  : 'เริ่มต้นเส้นทางอาชีพของคุณ — วิเคราะห์พอร์ตโฟลิโอ สร้างเรซูเม่ และจับคู่งานในที่เดียว'}
+                  ? 'สรุปสมรรถนะจากหลักฐานผลงานล่าสุด พร้อมตำแหน่งงานและเรซูเม่ของคุณในที่เดียว'
+                  : 'อัปโหลดผลงานชิ้นแรกเพื่อให้ AI สรุปทักษะ แนะนำสายงาน และจับคู่งานที่เหมาะสมกับคุณ'}
               </p>
-              <div className="mt-5 flex flex-wrap gap-3">
-                <Link
-                  href="/main"
-                  className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-extrabold text-blue-700 shadow-md transition-all hover:bg-blue-50 active:scale-95"
-                >
-                  วิเคราะห์พอร์ตด้วย AI
-                </Link>
-                <Link
-                  href="/resume"
-                  className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-2.5 text-xs font-extrabold text-white backdrop-blur transition-all hover:bg-white/20 active:scale-95"
-                >
-                  แก้ไขเรซูเม่
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {/* KPI 1 — recommended role */}
-            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">สายงานที่แนะนำล่าสุด</p>
-                  {dataReady ? (
-                    recommendedRole ? (
-                      <p className="mt-2 text-lg font-black leading-snug text-slate-900">{recommendedRole}</p>
-                    ) : (
-                      <p className="mt-2 text-sm font-bold text-slate-500">ยังไม่มีผลวิเคราะห์</p>
-                    )
-                  ) : (
-                    <div className="mt-3 h-8 animate-pulse rounded-lg bg-slate-100" />
-                  )}
-                </div>
-                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                  <Briefcase className="h-5 w-5" />
-                </span>
-              </div>
-              <Link href="/main" className="mt-4 inline-block text-[11px] font-extrabold text-blue-600 hover:underline">
-                {recommendedRole ? 'ดูรายละเอียด →' : 'เริ่มวิเคราะห์ →'}
-              </Link>
             </div>
 
-            {/* KPI 2 — top axis */}
-            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">ทักษะเด่นสูงสุด</p>
-                  {dataReady ? (
-                    topAxis && topAxis.value > 0 ? (
-                      <>
-                        <p className="mt-2 truncate text-lg font-black text-slate-900">{topAxis.label}</p>
-                        <div className="mt-2.5 h-1.5 rounded-full bg-slate-100">
-                          <div className="h-1.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-500" style={{ width: `${topAxis.value}%` }} />
-                        </div>
-                        <p className="mt-1 text-[11px] font-bold text-slate-400">{topAxis.value}%</p>
-                      </>
-                    ) : (
-                      <p className="mt-2 text-sm font-bold text-slate-500">ยังไม่มีข้อมูลคะแนน</p>
-                    )
-                  ) : (
-                    <div className="mt-3 h-8 animate-pulse rounded-lg bg-slate-100" />
-                  )}
-                </div>
-                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                  <Sparkles className="h-5 w-5" />
-                </span>
-              </div>
-              <span className="mt-4 inline-block text-[11px] font-extrabold text-indigo-600">จากผลวิเคราะห์ 6 มิติ</span>
-            </div>
-
-            {/* KPI 3 — portfolio count */}
-            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">ผลงานในคลัง</p>
-                  {dataReady ? (
-                    <>
-                      <p className="mt-1 text-3xl font-black leading-none text-slate-900">
-                        {portfolioCount ?? 0}
-                        <span className="ml-1 text-sm font-bold text-slate-400">รายการ</span>
-                      </p>
-                      <p className="mt-1.5 text-[11px] font-bold text-slate-400">ไฟล์ในคลังผลงานของคุณ</p>
-                    </>
-                  ) : (
-                    <div className="mt-3 h-8 animate-pulse rounded-lg bg-slate-100" />
-                  )}
-                </div>
-                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                  <FolderCheck className="h-5 w-5" />
-                </span>
-              </div>
-              <Link href="/main" className="mt-4 inline-block text-[11px] font-extrabold text-blue-600 hover:underline">จัดการคลัง →</Link>
-            </div>
-
-            {/* KPI 4 — resume & QR */}
-            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">เรซูเม่ & QR Code</p>
-                  {dataReady ? (
-                    <>
-                      <p className="mt-2 text-lg font-black text-slate-900">{resumeExists ? 'มีเรซูเม่แล้ว' : 'ยังไม่มีเรซูเม่'}</p>
-                      <p className="mt-1 text-[11px] font-bold text-slate-400">แชร์ลิงก์สาธารณะให้ผู้ประกอบการสแกน</p>
-                    </>
-                  ) : (
-                    <div className="mt-3 h-8 animate-pulse rounded-lg bg-slate-100" />
-                  )}
-                </div>
-                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <QrCode className="h-5 w-5" />
-                </span>
-              </div>
-              <div className="mt-4 flex gap-3">
-                <Link href="/resume" className="text-[11px] font-extrabold text-blue-600 hover:underline">สร้าง/แก้ไข →</Link>
-                <Link href="/resume/view" className="text-[11px] font-extrabold text-emerald-600 hover:underline">ดูแบบสาธารณะ →</Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ============ 2. 4-STEP WORKFLOW QUICK ACTIONS ============ */}
-        <section>
-          <h2 className="text-lg font-black text-slate-900">เริ่มต้นใช้งานต่อ</h2>
-          <p className="mt-1 text-xs font-medium text-slate-500">เส้นทาง 4 ขั้นตอนจากผลงานสู่โอกาส</p>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {WORKFLOW_STEPS.map((item) => (
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-2.5">
               <Link
-                key={item.href + item.step}
-                href={item.href}
-                className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
+                href="/main"
+                className="inline-flex items-center gap-2 rounded-full bg-[#141418] px-6 py-3 text-xs font-extrabold text-white shadow-md shadow-zinc-950/15 transition-all hover:bg-[#27272F] active:scale-95"
               >
-                <span className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${item.accent}`} />
-                <div className="flex items-center gap-3 pt-1">
-                  <span className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ${item.iconClass}`}>
-                    <item.Icon className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-extrabold text-slate-500">
-                      ขั้นตอนที่ {item.step}
-                    </span>
-                    <h3 className="mt-1 text-sm font-extrabold leading-snug text-slate-900">{item.title}</h3>
-                  </div>
-                </div>
-                <p className="mt-3 text-[11px] font-medium leading-relaxed text-slate-500">{item.desc}</p>
-                <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-extrabold text-blue-600 transition-transform group-hover:translate-x-1">
-                  เปิดเลย <span aria-hidden="true">→</span>
-                </span>
+                <Sparkles className="h-4 w-4 text-amber-300" />
+                วิเคราะห์พอร์ตด้วย AI
               </Link>
-            ))}
+              <Link
+                href="/resume"
+                className="inline-flex items-center gap-2 rounded-full border border-zinc-900/20 bg-white/85 px-5 py-3 text-xs font-extrabold text-zinc-900 transition-colors hover:bg-white"
+              >
+                <FileText className="h-4 w-4 text-zinc-600" />
+                แก้ไขเรซูเม่
+              </Link>
+            </div>
           </div>
         </section>
 
-        {/* ============ 2.5 ความพร้อมสู่ตลาดงาน ============ */}
-        <section>
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)] md:p-8">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-              <div>
-                <h2 className="text-lg font-black text-slate-900">ความพร้อมสู่ตลาดงาน</h2>
-                <p className="mt-1 text-xs font-medium text-slate-500">เทียบทักษะจากการวิเคราะห์พอร์ตและเรซูเม่กับตำแหน่งงานที่เปิดรับจริง</p>
+        {/* ============ 2. BENTO OVERVIEW: SKILLS + ASSETS ============ */}
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Left 7 cols — Skill Snapshot */}
+          <div className="flex flex-col justify-between rounded-3xl border border-[#EBC7B2]/80 bg-white/80 p-6 shadow-[0_10px_28px_rgba(124,45,18,0.05)] backdrop-blur-md lg:col-span-7">
+            <div>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-zinc-400">สมรรถนะจากผลวิเคราะห์ล่าสุด</p>
+                  {dataReady ? (
+                    topSkillAxis && topSkillAxis.value > 0 ? (
+                      <h2 className="mt-1 text-xl font-black text-zinc-950">
+                        เด่นสุด: {topSkillAxis.label} ({topSkillAxis.value}%)
+                      </h2>
+                    ) : (
+                      <h2 className="mt-1 text-lg font-extrabold text-zinc-700">ยังไม่มีคะแนนสมรรถนะ</h2>
+                    )
+                  ) : (
+                    <div className="mt-2 h-7 w-64 animate-pulse rounded-lg bg-[#F5E1D3]" />
+                  )}
+                </div>
+
+                {dataReady && evidenceConfidence !== null && evidenceConfidence > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EED3C2] bg-[#FFF8F3] px-3 py-1 text-xs font-bold text-zinc-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    ความเชื่อมั่นหลักฐาน {evidenceConfidence}%
+                  </span>
+                )}
               </div>
-              <Link href="/jobs" className="text-sm font-extrabold text-blue-600 hover:text-blue-800">
-                ดูงานทั้งหมด →
-              </Link>
+
+              {!dataReady ? (
+                <div className="mt-5 space-y-3">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-6 animate-pulse rounded-lg bg-[#F5E1D3]" />
+                  ))}
+                </div>
+              ) : latest ? (
+                <>
+                  <div className="mt-5 space-y-3">
+                    {skillAxes.map((axis) => (
+                      <div key={axis.key} className="grid grid-cols-12 items-center gap-3">
+                        <span className="col-span-5 text-xs font-bold text-zinc-700 sm:col-span-4">
+                          {axis.label}
+                        </span>
+                        <div className="col-span-5 h-2.5 overflow-hidden rounded-full bg-[#F5E5DA] sm:col-span-6">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#7E22CE] via-[#E11D48] to-[#F97316] transition-all"
+                            style={{ width: `${axis.value}%` }}
+                          />
+                        </div>
+                        <span className="col-span-2 text-right text-xs font-extrabold tabular-nums text-zinc-900">
+                          {axis.value}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {topExtractedSkills.length > 0 && (
+                    <div className="mt-5 border-t border-[#F0D9CB] pt-4">
+                      <p className="mb-2 text-xs font-bold text-zinc-400">ทักษะที่ตรวจพบในผลงาน</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {topExtractedSkills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-full border border-[#EED3C2] bg-[#FFF8F3] px-3 py-1 text-xs font-semibold text-zinc-800"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="mt-5 rounded-2xl border border-dashed border-[#E7C2AC] bg-[#FFF7F1] p-5">
+                  <p className="text-sm font-bold text-zinc-800">เริ่มต้นวิเคราะห์พอร์ตโฟลิโอด้วย AI</p>
+                  <p className="mt-1 text-xs font-medium text-zinc-500">
+                    อัปโหลดเอกสารผลงาน ใบเซอร์ หรือทรานสคริปต์ เพื่อให้ระบบประเมินทักษะทั้ง 5 ด้านและแนะนำสายอาชีพ
+                  </p>
+                  <Link
+                    href="/main"
+                    className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827] hover:opacity-75 transition-opacity"
+                  >
+                    อัปโหลดและวิเคราะห์เลย <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              )}
             </div>
 
-            {!dataReady ? (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="h-24 animate-pulse rounded-2xl bg-slate-100" />
-                <div className="h-24 animate-pulse rounded-2xl bg-slate-100" />
-              </div>
-            ) : !latest ? (
-              <div className="mt-5 rounded-2xl border border-dashed border-amber-300 bg-amber-50/70 px-6 py-8 text-center">
-                <p className="text-sm font-bold text-amber-800">ยังไม่มีผลวิเคราะห์พอร์ต — เริ่มวิเคราะห์เพื่อดูความพร้อมและคำแนะนำทักษะ</p>
-                <Link href="/main" className="mt-4 inline-flex rounded-full bg-blue-600 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-blue-700">
-                  เริ่มวิเคราะห์พอร์ตด้วย AI →
-                </Link>
-              </div>
-            ) : (
-              <div className="mt-5 space-y-5">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-emerald-50 p-4">
-                    <p className="text-2xl font-black text-emerald-700">{strongMatches}</p>
-                    <p className="mt-1 text-[11px] font-bold text-emerald-800/80">งานที่เหมาะมาก (≥60%)</p>
-                  </div>
-                  <div className="rounded-2xl bg-blue-50 p-4">
-                    <p className="text-2xl font-black text-blue-700">{averageScore}%</p>
-                    <p className="mt-1 text-[11px] font-bold text-blue-800/80">คะแนนเฉลี่ยทุกตำแหน่ง</p>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-100 p-4">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">ตำแหน่งที่ตรงที่สุด</p>
-                  {topMatch ? (
-                    <>
-                      <p className="mt-1.5 text-sm font-black text-slate-900">{topMatch.job.title}</p>
-                      <p className="mt-0.5 text-[11px] font-bold text-slate-500">
-                        {topMatch.job.company?.name ?? 'ไม่ระบุบริษัท'} · {topMatch.job.location}
-                      </p>
-                      <span className="mt-2 inline-block rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-700">
-                        {topMatch.score}% Match
-                      </span>
-                    </>
-                  ) : (
-                    <p className="mt-1.5 text-xs font-bold text-slate-400">
-                      {userSkillCount === 0 ? 'เพิ่มทักษะเพื่อดูคำแนะนำ' : 'ยังไม่มีตำแหน่งงานให้เปรียบเทียบ'}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">ทักษะที่ควรเสริม</p>
-                  {suggestedSkills.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {suggestedSkills.map((skill) => (
-                        <span key={skill} className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-800">
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-1.5 text-xs font-bold text-slate-400">
-                      {userSkillCount === 0 ? 'เพิ่มทักษะในเรซูเม่หรือวิเคราะห์พอร์ตเพื่อดูคำแนะนำ' : 'ไม่มีช่องว่างทักษะที่สำคัญ'}
-                    </p>
-                  )}
-                </div>
+            {latest && (
+              <div className="mt-5 flex items-center justify-between border-t border-[#F0D9CB] pt-4 text-xs">
+                <span className="font-medium text-zinc-500">
+                  สายงานแนะนำ: <strong className="text-zinc-900">{recommendedRole ?? '-'}</strong>
+                </span>
               </div>
             )}
           </div>
+
+          {/* Right 5 cols — Portfolio Vault + Resume & QR */}
+          <div className="flex flex-col gap-5 lg:col-span-5">
+            {/* Vault card — links to /gallery */}
+            <div className="flex flex-1 flex-col justify-between rounded-3xl border border-[#EBC7B2]/80 bg-white/80 p-6 shadow-[0_10px_28px_rgba(124,45,18,0.05)] backdrop-blur-md">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-zinc-400">คลังผลงาน</p>
+                  {dataReady ? (
+                    <div className="mt-1.5 flex items-baseline gap-2">
+                      <span className="text-3xl font-black tabular-nums text-zinc-950">
+                        {portfolioCount ?? 0}
+                      </span>
+                      <span className="text-xs font-bold text-zinc-500">รายการที่บันทึกไว้</span>
+                    </div>
+                  ) : (
+                    <div className="mt-2 h-8 w-28 animate-pulse rounded-lg bg-[#F5E1D3]" />
+                  )}
+                  <p className="mt-1.5 text-xs font-medium text-zinc-500">
+                    จัดการเอกสาร ใบรับรอง และผลงานทั้งหมดในคลังของคุณ
+                  </p>
+                </div>
+                <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FCE7F3] to-[#FFEDD5] text-[#BE185D]">
+                  <FolderOpen className="h-5 w-5" />
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[#F0D9CB] pt-3.5 text-xs font-extrabold">
+                <Link href="/main#portfolio-vault" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827] hover:opacity-75 transition-opacity">
+                  เปิดคลังผลงาน <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Resume & QR card */}
+            <div className="flex flex-1 flex-col justify-between rounded-3xl border border-[#EBC7B2]/80 bg-white/80 p-6 shadow-[0_10px_28px_rgba(124,45,18,0.05)] backdrop-blur-md">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-zinc-400">เรซูเม่ & QR Code</p>
+                  {dataReady ? (
+                    <p className="mt-1.5 text-lg font-black text-zinc-950">
+                      {publicResumeUrl
+                        ? 'พร้อมแชร์สาธารณะแล้ว'
+                        : resumeExists
+                          ? 'มีแบบร่างเรซูเม่แล้ว'
+                          : 'ยังไม่ได้สร้างเรซูเม่'}
+                    </p>
+                  ) : (
+                    <div className="mt-2 h-7 w-40 animate-pulse rounded-lg bg-[#F5E1D3]" />
+                  )}
+                  <p className="mt-1 text-xs font-medium text-zinc-500">
+                    {publicResumeUrl
+                      ? 'แชร์ลิงก์หรือ QR Code ให้ผู้ประกอบการเปิดดูได้ทันที'
+                      : 'สร้างเรซูเม่จากทักษะที่ AI วิเคราะห์และบันทึกลิงก์สาธารณะ'}
+                  </p>
+                </div>
+                <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FFEDD5] to-[#FEF3C7] text-[#C2410C]">
+                  <QrCode className="h-5 w-5" />
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[#F0D9CB] pt-3.5 text-xs font-extrabold">
+                <Link href="/resume" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827] hover:opacity-75 transition-opacity">
+                  {resumeExists ? 'แก้ไขเรซูเม่' : 'สร้างเรซูเม่'} <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
         </section>
 
-        {/* ============ 3. TOP MATCHED JOBS PREVIEW ============ */}
-        <section>
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+        {/* ============ 3. MATCHED JOBS SECTION ============ */}
+        <section className="rounded-3xl border border-[#EBC7B2]/80 bg-white/80 p-6 shadow-[0_10px_28px_rgba(124,45,18,0.05)] backdrop-blur-md">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <div>
-              <h2 className="text-lg font-black text-slate-900">ตำแหน่งงานที่ตรงกับคุณ</h2>
-              <p className="mt-1 text-xs font-medium text-slate-500">
-                {recommendedRole ? `จับคู่จากสายงานที่แนะนำ: ${recommendedRole}` : 'ยังไม่มีข้อมูลจับคู่ — สำรวจงานทั้งหมดได้เลย'}
+              <h2 className="text-lg font-black text-zinc-950">ตำแหน่งงานที่ตรงกับคุณ</h2>
+              <p className="mt-0.5 text-xs font-medium text-zinc-500">
+                {recommendedRole
+                  ? `จับคู่จากสายงานที่แนะนำ (${recommendedRole}) และทักษะในโปรไฟล์ · คลิกการ์ดเพื่อไปยังเว็บไซต์รับสมัครทันที`
+                  : 'ตำแหน่งงานที่เปิดรับในระบบและตลาดงานออนไลน์ · คลิกการ์ดเพื่อไปยังเว็บไซต์รับสมัครทันที'}
               </p>
             </div>
-            <Link href="/jobs" className="text-sm font-extrabold text-blue-600 hover:text-blue-800">
-              ดูตำแหน่งงานทั้งหมด →
-            </Link>
+            {topJobs.length > 0 && (
+              <Link
+                href="/jobs"
+                className="inline-flex items-center gap-1 self-start rounded-full border border-[#EBC7B2] bg-white px-4 py-1.5 text-xs font-extrabold text-zinc-800 transition-colors hover:bg-[#FFF7F1] sm:self-auto"
+              >
+                ดูตำแหน่งงานทั้งหมด <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
 
           {!dataReady ? (
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="h-28 animate-pulse rounded-2xl bg-slate-100" />
+                <div key={i} className="h-32 animate-pulse rounded-2xl bg-[#F5E1D3]" />
               ))}
             </div>
           ) : topJobs.length === 0 ? (
-            <div className="mt-4 flex items-center gap-4 rounded-2xl border border-slate-200/80 bg-white px-6 py-8">
-              <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                <Search className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-700">ยังไม่มีตำแหน่งงานที่จับคู่ได้ในขณะนี้</p>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-400">สำรวจตลาดงานทั้งหมดและกรองตามสายอาชีพของคุณ</p>
+            <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#E7E0D8] bg-[#FFFBF8] p-5 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-[#111827] shadow-xs">
+                  <Search className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">ยังไม่มีตำแหน่งงานที่ตรงกับโปรไฟล์ในขณะนี้</p>
+                  <p className="text-xs font-medium text-zinc-500">ระบบจับคู่งานด้วยคะแนนความเหมาะสมขั้นต่ำ 20% — ลองเพิ่มทักษะหรือวิเคราะห์พอร์ตเพื่อให้ได้งานที่ตรงสายมากขึ้น</p>
+                </div>
               </div>
               <Link
                 href="/jobs"
-                className="flex-shrink-0 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-blue-700"
+                className="flex-shrink-0 rounded-full bg-[#141418] px-5 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-[#27272F]"
               >
-                ค้นหาตำแหน่งงานที่ตรงกับคุณ →
+                ค้นหาตำแหน่งงาน →
               </Link>
             </div>
           ) : (
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              {topJobs.map((job) => {
-                const pct = scoreByTitle.get(job.title.trim().toLowerCase());
-                return (
-                <Link
+              {topJobs.map((job) => (
+                <a
                   key={job.key}
-                  href="/jobs"
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
+                  href={job.applyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex flex-col justify-between rounded-2xl border border-[#E7E0D8] bg-[#FFFBF8]/90 p-4 transition-all hover:-translate-y-0.5 hover:border-[#D8D2C8] hover:bg-white hover:shadow-md"
                 >
-                  <p className="text-sm font-extrabold leading-snug text-slate-900 group-hover:text-blue-700">{job.title}</p>
-                  <p className="mt-1 text-[11px] font-bold text-slate-500">{job.company}</p>
-                  <p className="mt-1 text-[11px] font-medium text-slate-400">{job.location}</p>
-                  <span className="mt-3 inline-block rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-700">
-                    {pct !== undefined ? `${pct}% Match` : `ตรงกับโปรไฟล์ ${job.matchScore > 4 ? 'สูง' : job.matchScore > 2 ? 'มาก' : 'พอใช้'}`}
-                  </span>
-                </Link>
-                );
-              })}
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-extrabold leading-snug text-[#111827] group-hover:text-[#BE185D] transition-colors">
+                        {job.title}
+                      </p>
+                      <span className="flex-shrink-0 rounded-full bg-[#141418] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                        {job.matchPct !== null
+                          ? `${job.matchPct}% Match`
+                          : job.matchScore > 0
+                            ? 'ตรงสายงาน'
+                            : 'แนะนำ'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-zinc-700">{job.company}</p>
+                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400">
+                      <MapPin className="h-3 w-3" />
+                      {job.location}
+                    </p>
+                  </div>
+
+                  <div className="mt-3 space-y-2.5">
+                    {job.matchedSkills.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {job.matchedSkills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-full border border-[#EED3C2] bg-white px-2.5 py-0.5 text-[10px] font-bold text-zinc-700"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between border-t border-[#F0D9CB]/80 pt-2 text-[11px] font-extrabold text-[#9D174D]">
+                      <span>ไปที่เว็บไซต์รับสมัคร</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </div>
+                  </div>
+                </a>
+              ))}
             </div>
           )}
         </section>
+
+        {/* ============ 4. ONBOARDING STEPS (NEW USERS ONLY) ============ */}
+        {showOnboarding && (
+          <section className="rounded-3xl border border-[#EBC7B2]/80 bg-white/80 p-6 shadow-[0_10px_28px_rgba(124,45,18,0.05)] backdrop-blur-md">
+            <h2 className="text-base font-black text-zinc-950">เริ่มต้นใช้งาน 3 ขั้นตอน</h2>
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+              {ONBOARDING_STEPS.map((item) => (
+                <Link
+                  key={item.href + item.step}
+                  href={item.href}
+                  className="flex items-start gap-3 rounded-2xl border border-[#EED3C2] bg-[#FFFBF8] p-4 transition-colors hover:border-[#D97757] hover:bg-white"
+                >
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FCE7F3] to-[#FFEDD5] text-[#BE185D]">
+                    <item.Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-zinc-950">
+                      {item.step}. {item.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-zinc-500">{item.desc}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );

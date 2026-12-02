@@ -1,5 +1,1 @@
--- เก็บคำอธิบายรายด้านที่ AI เขียนจากหลักฐานในไฟล์
-alter table public.analysis_results
-  add column if not exists technical_note text,
-  add column if not exists soft_note text,
-  add column if not exists management_note text;
+ตกแต่งใหม่ได้ไหมให้สวยน่าใช้ดูล้ำทันสมัยไม่น่าเบื่อและไม่กระทบโครงสร้างหน้าเว็ปที่สร้างไว้ก่อนเพราะทำไว้ดีแล้ว

@@ -159,6 +159,9 @@ export default function JobsPage() {
   const [career, setCareer] = useState('');
   const [jobLocation, setJobLocation] = useState('');
   const [workMode, setWorkMode] = useState<'all' | WorkMode>('all');
+  const [jobPage, setJobPage] = useState(1);
+  const jobsSectionRef = React.useRef<HTMLElement | null>(null);
+  const JOBS_PER_PAGE = 9;
 
   // Latest analysis row loaded client-side (session lives in localStorage, so
   // the API's cookie auth can miss it). Feeds % Match + the live job query.
@@ -367,6 +370,7 @@ export default function JobsPage() {
         params.set('workMode', workMode);
       }
       await loadJobs(params);
+      setJobPage(1);
     } catch (err: unknown) {
       setErrorNote(err instanceof Error ? err.message : 'โหลดข้อมูลงานไม่สำเร็จ');
     } finally {
@@ -379,6 +383,7 @@ export default function JobsPage() {
     setCareer('');
     setJobLocation('');
     setWorkMode('all');
+    setJobPage(1);
     setLoading(true);
     try {
       await loadJobs();
@@ -390,7 +395,7 @@ export default function JobsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f9ff] text-slate-800">
+    <div className="min-h-screen bg-mesh text-slate-800">
       <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
         <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
@@ -401,25 +406,10 @@ export default function JobsPage() {
               ศูนย์แนะนำงานตามทักษะของคุณ
             </h1>
             <p className="mt-2 max-w-2xl text-sm font-medium text-slate-500">
-              ระบบจับคู่งานด้วยสายอาชีพและทักษะที่ AI วิเคราะห์จากโปรไฟล์ของคุณ แล้วพาคุณไปสมัครงาน
-              บนเว็บไซต์ต้นทางได้โดยตรง — ไม่มีระบบชำระเงินใด ๆ
+              ระบบจับคู่งานด้วยสายอาชีพและทักษะที่ AI วิเคราะห์จากโปรไฟล์ของคุณ แล้วพาคุณไปดูรายละเอียดตำแหน่งงานบนเว็บไซต์ต้นทางได้โดยตรง
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/resume"
-              className="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-600 transition-colors hover:border-emerald-300 hover:text-emerald-700"
-            >
-              อัปเดตเรซูเม่ + QR
-            </Link>
-            <Link
-              href="/analytics"
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-700 transition-colors hover:bg-emerald-100"
-            >
-              ดูผลวิเคราะห์อาชีพ
-            </Link>
-          </div>
         </header>
 
         {!isAuthed ? (
@@ -501,7 +491,7 @@ export default function JobsPage() {
                 </div>
               </div>
               <Link
-                href="/analytics"
+                href="/main"
                 className="rounded-full border border-emerald-300 bg-white px-5 py-2.5 text-xs font-extrabold text-emerald-700 transition-colors hover:bg-emerald-50"
               >
                 ดูรายละเอียดผลวิเคราะห์
@@ -734,7 +724,7 @@ export default function JobsPage() {
           </section>
         )}
 
-        <section className="mt-8">
+        <section ref={jobsSectionRef} className="mt-8 scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="inline-flex items-center gap-2 text-lg font-black text-slate-900">
               <Briefcase className="h-5 w-5 text-slate-400" />
@@ -838,8 +828,11 @@ export default function JobsPage() {
               </button>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {rankedJobs.map((match) => {
+              {rankedJobs
+                .slice((Math.min(jobPage, Math.max(1, Math.ceil(rankedJobs.length / JOBS_PER_PAGE))) - 1) * JOBS_PER_PAGE, Math.min(jobPage, Math.max(1, Math.ceil(rankedJobs.length / JOBS_PER_PAGE))) * JOBS_PER_PAGE)
+                .map((match) => {
                 const tone = matchTone(match.score);
                 const missing = match.missingSkills.slice(0, 3);
                 return (
@@ -938,6 +931,54 @@ export default function JobsPage() {
                 );
               })}
             </div>
+            {rankedJobs.length > JOBS_PER_PAGE && (() => {
+              const totalJobPages = Math.max(1, Math.ceil(rankedJobs.length / JOBS_PER_PAGE));
+              const curJobPage = Math.min(jobPage, totalJobPages);
+              const goJobPage = (next: number) => {
+                setJobPage(next);
+                jobsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              };
+              return (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-3.5 shadow-sm">
+                  <p className="text-xs font-bold text-slate-500">
+                    หน้า {curJobPage} จาก {totalJobPages} · แสดง {(curJobPage - 1) * JOBS_PER_PAGE + 1}–{Math.min(curJobPage * JOBS_PER_PAGE, rankedJobs.length)} จากทั้งหมด {rankedJobs.length} ตำแหน่งงาน
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={curJobPage === 1}
+                      onClick={() => goJobPage(curJobPage - 1)}
+                      className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      ← ก่อนหน้า
+                    </button>
+                    {Array.from({ length: totalJobPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => goJobPage(p)}
+                        className={`h-8 w-8 rounded-full text-xs font-extrabold transition-colors ${
+                          p === curJobPage
+                            ? 'bg-[#141418] text-white'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={curJobPage === totalJobPages}
+                      onClick={() => goJobPage(curJobPage + 1)}
+                      className="rounded-full bg-[#141418] px-4 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#27272F] disabled:opacity-40"
+                    >
+                      ดูงานหน้าถัดไป →
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+            </>
           )}
         </section>
 

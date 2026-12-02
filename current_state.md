@@ -134,7 +134,7 @@ public/                       Default create-next-app SVGs only
 | `/resume/demo` | Client page | Public resume demo for exploration mode (example resume + QR) |
 | `/resume/[id]` | Client page (dynamic) | Public resume viewer by ID (real QR Code page, server-rendered on demand) |
 | `/resume/view` | Client page (Suspense) | Public resume viewer for `?slug=` or `?d=` links (legacy fallback) |
-| `/analytics` | Client page | Career analytics dashboard (6-dimension radar chart, readiness, skill frequency) |
+| `/analytics` | Redirect | Redirects to `/main` (removed from navbar; dashboard merged into `/main`) |
 | `/profile` | Client page | Profile summary |
 | `/profile/edit` | Client page | Edit profile and avatar |
 | `/admin` | Client page | Admin dashboard (dynamic career category grouping) |
@@ -142,7 +142,7 @@ public/                       Default create-next-app SVGs only
 | `/api/analyze` | Route handler (POST) | Gemini multimodal analysis (auth required, rate-limited, 6-dimension radar_scores + career_category) |
 | `/api/jobs` | Route handler (GET/POST) | Job listings (GET public, POST admin-only create) |
 
-The `/` landing page and `/layout.tsx` root layout are server components; the feature pages (`/jobs`, `/resume`, `/analytics`, `/admin/jobs`) are client components. `/resume/[id]` is a dynamic route segment. The root layout renders the `Navbar` client component (`components/Navbar.tsx`) on every page.
+The `/` landing page and `/layout.tsx` root layout are server components; the feature pages (`/jobs`, `/resume`, `/admin/jobs`) are client components. `/resume/[id]` is a dynamic route segment. The root layout renders the `Navbar` client component (`components/Navbar.tsx`) on every page.
 
 ---
 
@@ -387,7 +387,8 @@ Scope: landing page, resume + QR, job matching, and career analytics. **No payme
 - Company directory sidebar filters the board by company.
 - Public Exploration Mode badge shown when not signed in; full matching requires login for personalized results.
 
-### 10.4 Career analytics (`/analytics`)
+### 10.4 Career analytics (`/analytics` → redirects to `/main`)
+- The standalone `/analytics` dashboard was removed from the navbar; the route now `redirect('/main')`s and its analytics content lives on `/main`.
 - Reads `listMyAnalyses()` + resume draft; falls back to resume-only estimates when no analysis exists.
 - Six-axis dependency-free SVG radar chart (`app/components/RadarChart.tsx`): technical, soft, management, accuracy, communication, creativity.
 - KPI cards for all 6 dimensions, top match, strong-match count, average match score, missing skills.
@@ -408,10 +409,10 @@ Scope: landing page, resume + QR, job matching, and career analytics. **No payme
 
 ### 10.6 Global Navbar (`components/Navbar.tsx`)
 - Rendered in `app/layout.tsx` so it appears on **every page** including landing, login, and dashboard.
-- Five clean center links: `หน้าแรก` (`/`), `วิเคราะห์พอร์ต` (`/main`), `จับคู่งาน` (`/jobs`), `เรซูเม่` (`/resume`), `วิเคราะห์อาชีพ` (`/analytics`). `คลังผลงาน` was intentionally removed from the top bar to reduce clutter (the gallery is still reachable from `/main` and directly at `/gallery`).
+- Four clean center links: `หน้าแรก` (`/`), `วิเคราะห์พอร์ต` (`/main`), `จับคู่งาน` (`/jobs`), `เรซูเม่` (`/resume`). `วิเคราะห์อาชีพ` (`/analytics`) was removed — the route redirects to `/main`. `คลังผลงาน` was intentionally removed from the top bar to reduce clutter (the gallery is still reachable from `/main` and directly at `/gallery`).
 - Unauthenticated state: `เข้าสู่ระบบ` (`/login`) and `สมัครฟรี` (`/setup`).
 - Authenticated state (right side): profile pill with a `w-4 h-4` user icon and the user's display name (or `โปรไฟล์`) linking to `/profile`; `แอดมิน` pill linking to `/admin` **only when `profile.role === 'admin'`**; and the `ออกจากระบบ` button.
-- Mobile: the five center links collapse into a hamburger drawer that also contains the `/profile` entry, the role-gated `/admin` entry, and sign-out/login actions.
+- Mobile: the four center links collapse into a hamburger drawer that also contains the `/profile` entry, the role-gated `/admin` entry, and sign-out/login actions.
 - Active route highlighting for all links, including `/profile` and `/admin`.
 - Replaced the older `app/components/GlobalNavbar.tsx`, which remains in the tree for reference but is no longer mounted.
 

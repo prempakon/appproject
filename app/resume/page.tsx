@@ -7,13 +7,16 @@ import ResumePreview from '../components/ResumePreview';
 import {
   emptyResume,
   formatCertificate,
+  loadMySavedResume,
   loadResumeDraft,
   makeResumeSlug,
   newId,
   normalizeResume,
   RESUME_ACCENT_OPTIONS,
+  RESUME_STORAGE_KEY,
   savePublicResume,
   saveResumeDraft,
+  setMyResumeVisibility,
 } from '../../lib/resume';
 import { DEMO_PROFILES } from '../../lib/demoProfiles';
 import type {
@@ -287,6 +290,7 @@ export default function ResumeBuilderPage() {
   const [ready, setReady] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
+  const [isPublic, setIsPublic] = useState<boolean>(true);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [autofillBusy, setAutofillBusy] = useState(false);
@@ -296,7 +300,95 @@ export default function ResumeBuilderPage() {
   const [message, setMessage] = useState<Message>(null);
   const [a4QrUrl, setA4QrUrl] = useState<string | null>(null);
   const [demoPreview, setDemoPreview] = useState<{ id: string; data: ResumeData } | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoUrlText, setPhotoUrlText] = useState('');
   const previewRef = useRef<HTMLDivElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  // รูปโปรไฟล์เก็บแยกใน localStorage (ไม่ใช่คอลัมน์ DB) — แสดงเป็นรูปวงกลม
+  // ข้าง QR Code บนตัวอย่าง A4 เท่านั้น
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        setPhotoUrl(window.localStorage.getItem('lru_resume_photo_url'));
+      } catch {
+        // Ignore storage errors.
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (photoUrl) {
+        window.localStorage.setItem('lru_resume_photo_url', photoUrl);
+        // มีรูปแล้ว → ล้าง flag ที่กัน auto-fallback
+        window.localStorage.removeItem('lru_resume_photo_removed');
+      } else {
+        window.localStorage.removeItem('lru_resume_photo_url');
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [photoUrl, ready]);
+
+  // ผู้ใช้ลบรูปเอง → จำไว้ใน localStorage ไม่ให้ auto-fallback เติมกลับ
+  const markPhotoRemoved = () => {
+    try {
+      window.localStorage.setItem('lru_resume_photo_removed', '1');
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const handlePhotoFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setMessage({ type: 'warning', text: 'กรุณาเลือกไฟล์รูปภาพ (JPG, PNG, WebP)' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // ครอป/ย่อเป็นจัตุรัส 320x320 (cover) — data URL มีขนาดตายตัว
+        // ทำให้ html2canvas/PDF และ @media print ไม่บิดหรือเหลี่ยม
+        const size = 320;
+        const scale = Math.max(size / img.width, size / img.height);
+        const sw = size / scale;
+        const sh = size / scale;
+        const sx = (img.width - sw) / 2;
+        const sy = (img.height - sh) / 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        canvas.getContext('2d')?.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+        const url = canvas.toDataURL('image/jpeg', 0.85);
+        setPhotoUrl(url);
+        setPhotoUrlText('');
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const commitPhotoUrl = () => {
+    const value = photoUrlText.trim();
+    if (!value) {
+      if (photoUrl) markPhotoRemoved();
+      setPhotoUrl(null);
+      return;
+    }
+    if (/^(https?:\/\/|data:image\/)/i.test(value)) {
+      setPhotoUrl(value);
+      setPhotoUrlText('');
+    } else {
+      setMessage({ type: 'warning', text: 'URL รูปภาพต้องขึ้นต้นด้วย https:// หรือเป็นไฟล์รูปที่อัปโหลด' });
+    }
+  };
 
   useEffect(() => {
     // ตรวจสอบการยืนยันตัวตนก่อน - หากไม่มี session จริงให้เด้งล็อกอินทันที
@@ -315,7 +407,8 @@ export default function ResumeBuilderPage() {
     let cancelled = false;
 
     (async () => {
-      let base = loadResumeDraft();
+      const draft = loadResumeDraft();
+      let base = draft;
       let localProfile: Record<string, unknown> = {};
       try {
         const raw = window.localStorage.getItem('userProfile');
@@ -341,7 +434,14 @@ export default function ResumeBuilderPage() {
         const user = await getSessionUser();
         if (user) {
           if (!cancelled) setUserId(user.id);
-          const profile = await getMyProfile(user.id);
+          const [profile, saved] = await Promise.all([
+            getMyProfile(user.id),
+            loadMySavedResume(user.id),
+          ]);
+          if (saved && !cancelled) {
+            setSlug(saved.slug);
+            setIsPublic(saved.is_public);
+          }
           if (profile && !cancelled) {
             base = {
               ...base,
@@ -353,6 +453,23 @@ export default function ResumeBuilderPage() {
               github: base.github || profile.github_link || '',
             };
           }
+          // Auto-fallback: ใช้รูปโปรไฟล์จากบัญชี (profiles.avatar_url หรือ auth
+          // metadata) เมื่อยังไม่มีรูปในเครื่องและผู้ใช้ไม่เคยกดลบรูปเอง
+          try {
+            const storedPhoto = window.localStorage.getItem('lru_resume_photo_url');
+            const photoRemoved = window.localStorage.getItem('lru_resume_photo_removed') === '1';
+            if (!storedPhoto && !photoRemoved && !cancelled) {
+              const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+              const metaPhoto = [meta.avatar_url, meta.picture].find(
+                (v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v),
+              );
+              const fallback =
+                (typeof profile?.avatar_url === 'string' && profile.avatar_url) || metaPhoto || '';
+              if (fallback) setPhotoUrl(fallback);
+            }
+          } catch {
+            // Ignore storage errors.
+          }
         }
       } catch {
         // Continue with local data when Supabase is unavailable.
@@ -360,6 +477,20 @@ export default function ResumeBuilderPage() {
 
       if (!cancelled) {
         const clean = normalizeResume(base);
+        // ธีม "คลาสสิก (ขาว-ดำ)" แสดงเป็น accent ว่าง — normalizeResume บังคับ
+        // 'ocean' เสมอ จึงตัดสินจาก draft ดิบ: ผู้ใช้ใหม่ หรือ draft ที่ไม่ได้
+        // เลือกสี (ไม่มีคีย์ accent) → คลาสสิก; draft ที่เลือกสีจริง → คงสีนั้น
+        let storedAccent: string | undefined;
+        try {
+          const rawDraft = window.localStorage.getItem(RESUME_STORAGE_KEY);
+          const parsed = rawDraft ? (JSON.parse(rawDraft) as { accent?: unknown }) : null;
+          storedAccent = typeof parsed?.accent === 'string' ? parsed.accent : undefined;
+        } catch {
+          storedAccent = undefined;
+        }
+        if (!draft || storedAccent == null || storedAccent === 'classic') {
+          clean.accent = undefined;
+        }
         setResume(clean);
         setSkillsText(clean.skills.join(', '));
         setReady(true);
@@ -392,7 +523,7 @@ export default function ResumeBuilderPage() {
         : userId
           ? `${origin}/resume/view?userId=${encodeURIComponent(userId)}`
           : `${origin}/resume/view?demo=teacher`;
-      setA4QrUrl(showQrOnSheet ? appendShareParams(base, showAiOnQr, resume.accent ?? 'ocean') : null);
+      setA4QrUrl(showQrOnSheet ? appendShareParams(base, showAiOnQr, resume.accent ?? 'classic') : null);
     }, 0);
     return () => clearTimeout(timer);
   }, [ready, resume, userId, showQrOnSheet, showAiOnQr, demoPreview]);
@@ -633,12 +764,14 @@ export default function ResumeBuilderPage() {
           url: p.file_url,
           category: guessDocumentCategory(p.title, p.file_type),
           fileType: p.file_type || '',
-        }));
+        }))
+        .filter((doc) => doc.category !== 'เอกสารส่วนตัว' && doc.category !== 'เอกสารอื่นๆ');
       if (docs.length > 0) {
         next.documents = [...(next.documents ?? []), ...docs].slice(0, 8);
       }
 
       const clean = normalizeResume(next);
+      clean.accent = next.accent;
       setResume(clean);
       setSkillsText(clean.skills.join(', '));
       setDemoPreview(null);
@@ -689,15 +822,22 @@ export default function ResumeBuilderPage() {
     setBusy(true);
     setMessage(null);
     const clean = normalizeResume(resume);
+    clean.accent = resume.accent;
     saveResumeDraft(clean);
 
     try {
       if (userId) {
         const nextSlug = slug ?? makeResumeSlug();
         try {
-          const saved = await savePublicResume(userId, clean, nextSlug);
+          const saved = await savePublicResume(userId, clean, nextSlug, isPublic);
           setSlug(saved.slug);
-          setMessage({ type: 'success', text: 'บันทึกเรซูเม่และเผยแพร่ลิงก์สาธารณะเรียบร้อยแล้ว — QR บนหน้า A4 พร้อมใช้งานทันที' });
+          setIsPublic(saved.is_public);
+          setMessage({
+            type: 'success',
+            text: isPublic
+              ? 'บันทึกเรซูเม่และเปิดเผยลิงก์สาธารณะเรียบร้อยแล้ว — QR บนหน้า A4 พร้อมสแกนทันที'
+              : 'บันทึกเรซูเม่ในโหมดส่วนตัวเรียบร้อยแล้ว — ลิงก์สาธารณะและ QR ถูกปิดการเข้าถึงชั่วคราว',
+          });
         } catch (err) {
           setMessage({
             type: 'warning',
@@ -742,7 +882,7 @@ export default function ResumeBuilderPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f9ff] text-slate-800">
+    <div className="min-h-screen bg-mesh text-slate-800">
       {/* Print-only rules: hide the global navbar + floating analysis pill and
           force a clean A4 sheet. globals.css already handles data-print-hide. */}
       <style>{`
@@ -827,6 +967,72 @@ export default function ResumeBuilderPage() {
 
             <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)]">
               <h2 className="mb-4 text-sm font-black text-slate-900">ข้อมูลส่วนตัว</h2>
+              <div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <span className={labelClass}>รูปโปรไฟล์ (แสดงคู่กับ QR มุมขวาบน)</span>
+                <p className="mb-2 text-[10px] font-medium text-slate-400">
+                  แสดงเป็นรูปวงกลมข้าง QR Code บนตัวอย่างเรซูเม่ A4 — เก็บเฉพาะในเครื่องนี้ ไม่ส่งขึ้นฐานข้อมูล
+                </p>
+                <div className="flex items-center gap-3">
+                  {photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoUrl}
+                      alt="รูปโปรไฟล์ที่จะใช้บนเรซูเม่"
+                      className="h-12 w-12 rounded-full border border-slate-200 object-cover"
+                      onError={(event) => {
+                        event.currentTarget.style.visibility = 'hidden';
+                      }}
+                    />
+                  ) : (
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-slate-300 text-slate-300">
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="h-5 w-5" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                      </svg>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="rounded-full border border-slate-200 px-3.5 py-2 text-[11px] font-extrabold text-slate-600 transition-colors hover:bg-slate-50"
+                  >
+                    เลือกรูปโปรไฟล์
+                  </button>
+                  {photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markPhotoRemoved();
+                        setPhotoUrl(null);
+                        setPhotoUrlText('');
+                      }}
+                      className="rounded-full border border-red-200 px-3.5 py-2 text-[11px] font-extrabold text-red-600 transition-colors hover:bg-red-50"
+                    >
+                      ลบรูป
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={photoUrlText}
+                  onChange={(event) => setPhotoUrlText(event.target.value)}
+                  onBlur={commitPhotoUrl}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      commitPhotoUrl();
+                    }
+                  }}
+                  placeholder="หรือวาง URL รูปภาพ (https://...) แล้วกด Enter"
+                  className={`${inputClass} mt-2`}
+                />
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handlePhotoFile}
+                />
+              </div>
               <div className="grid gap-4">
                 <Field label="ชื่อ-นามสกุล" value={resume.fullName} onChange={(v) => update('fullName', v)} placeholder="เช่น สมชาย ใจดี" />
                 <Field label="ตำแหน่ง / สายอาชีพที่สนใจ" value={resume.headline} onChange={(v) => update('headline', v)} placeholder="เช่น ครูผู้สอน / นักบัญชี / นักพัฒนาเว็บ" />
@@ -1256,7 +1462,20 @@ export default function ResumeBuilderPage() {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
-                <span className="mr-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-400">ธีมสี A4</span>
+                <span className="mr-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-400">ธีม A4</span>
+                <button
+                  type="button"
+                  onClick={() => update('accent', undefined)}
+                  title="คลาสสิก (ขาว-ดำ)"
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold transition-all ${
+                    resume.accent == null
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-200 text-slate-500 hover:border-slate-300'
+                  }`}
+                >
+                  <span className="h-3 w-3 rounded-full bg-slate-900" />
+                  คลาสสิก
+                </button>
                 {RESUME_ACCENT_OPTIONS.map((option) => (
                   <button
                     key={option.id}
@@ -1277,6 +1496,19 @@ export default function ResumeBuilderPage() {
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-3">
                 {(
                   [
+                    ['isPublic', 'เปิดเผยแฟ้มสะสมผลงานสาธารณะ (QR)', isPublic, (next: boolean) => {
+                      setIsPublic(next);
+                      if (userId && slug) {
+                        void setMyResumeVisibility(userId, slug, next).then(() => {
+                          setMessage({
+                            type: 'info',
+                            text: next
+                              ? 'เปิดสิทธิ์การเข้าถึงแฟ้มสะสมผลงานแบบสาธารณะแล้ว'
+                              : 'เปลี่ยนสถานะเป็นส่วนตัวแล้ว — ผู้สแกน QR จะไม่สามารถดูข้อมูลได้จนกว่าจะเปิดอีกครั้ง',
+                          });
+                        }).catch(() => null);
+                      }
+                    }],
                     ['showQrOnSheet', 'แสดง QR Code บนหน้า A4', showQrOnSheet, setShowQrOnSheet],
                     ['showAiOnQr', 'แนบผลวิเคราะห์ทักษะ AI ในหน้า QR', showAiOnQr, setShowAiOnQr],
                   ] as [string, string, boolean, (v: boolean) => void][]
@@ -1309,7 +1541,7 @@ export default function ResumeBuilderPage() {
             </div>
 
             <div ref={previewRef}>
-              <ResumePreview data={resume} qrUrl={a4QrUrl} />
+              <ResumePreview data={resume} qrUrl={a4QrUrl} photoUrl={photoUrl} compact />
             </div>
           </div>
         </div>

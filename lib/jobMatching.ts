@@ -1,13 +1,19 @@
 import type { Job, JobMatch } from './platform.types';
 
-// Small synonym map so "React" matches "React.js", "SQL" matches "PostgreSQL", etc.
+// Synonym groups so Thai + English AI skill labels match real job postings accurately.
 const SKILL_GROUPS: string[][] = [
-  ['javascript', 'js'],
+  ['javascript', 'js', 'จาวาสคริปต์'],
   ['typescript', 'ts'],
   ['react', 'react.js', 'reactjs'],
   ['next.js', 'nextjs'],
+  ['vue', 'vue.js', 'vuejs'],
+  ['angular', 'angularjs'],
   ['node.js', 'nodejs', 'node'],
-  ['sql', 'mysql', 'postgresql', 'postgres'],
+  ['frontend', 'front-end', 'front end', 'frontend development', 'ส่วนติดต่อผู้ใช้', 'ฟรอนต์เอนด์', 'ส่วนหน้า'],
+  ['backend', 'back-end', 'back end', 'backend development', 'แบ็กเอนด์', 'หลังบ้าน'],
+  ['web development', 'การพัฒนาเว็บไซต์', 'พัฒนาเว็บ', 'เว็บแอปพลิเคชัน'],
+  ['system analysis', 'system analysis & design', 'วิเคราะห์และออกแบบระบบ', 'data flow diagram', 'dfd'],
+  ['sql', 'mysql', 'postgresql', 'postgres', 'ฐานข้อมูล'],
   ['excel', 'microsoft excel', 'google sheets'],
   ['power bi', 'powerbi'],
   ['tableau', 'tableau desktop'],
@@ -15,28 +21,23 @@ const SKILL_GROUPS: string[][] = [
   ['html', 'html5'],
   ['css', 'css3', 'tailwind', 'tailwind css'],
   ['figma', 'figma design'],
-  ['ux research', 'user research'],
-  ['wireframing', 'wireframe'],
-  ['prototyping', 'prototype'],
+  ['ui/ux', 'ui design', 'ux design', 'ออกแบบ ui', 'ออกแบบ ux'],
   ['data visualization', 'dataviz', 'dashboard', 'แดชบอร์ด'],
-  ['digital marketing', 'online marketing'],
+  ['digital marketing', 'online marketing', 'การตลาดดิจิทัล', 'การตลาดออนไลน์'],
   ['social media', 'โซเชียลมีเดีย'],
-  ['content strategy', 'content planning'],
+  ['content strategy', 'content planning', 'คอนเทนต์'],
   ['google analytics', 'ga4'],
   ['network security', 'cybersecurity', 'ความมั่นคงปลอดภัยไซเบอร์'],
-  ['incident response', 'incident handling'],
   ['linux', 'ubuntu', 'unix'],
   ['python', 'py'],
   ['pandas', 'python pandas'],
   ['machine learning', 'ml', 'แมชชีนเลิร์นนิง'],
   ['statistics', 'สถิติ'],
-  ['accounting', 'บัญชี'],
-  ['financial analysis', 'financial modeling', 'วิเคราะห์การเงิน'],
+  ['accounting', 'บัญชี', 'การบัญชี'],
+  ['financial analysis', 'financial modeling', 'วิเคราะห์การเงิน', 'การเงิน'],
   ['rest api', 'restful api', 'api'],
   ['react native', 'react-native'],
   ['firebase', 'google firebase'],
-  ['ui/ux', 'ui design', 'ux design'],
-  ['accessibility', 'a11y'],
   ['seo', 'search engine optimization'],
   ['copywriting', 'copy writing'],
   ['canva', 'canva design'],
@@ -60,13 +61,49 @@ export function canonicalSkill(skill: string): string {
   return CANONICAL.get(normalized) ?? normalized;
 }
 
+/**
+ * Extracts both the full normalized skill AND any known canonical tech/domain
+ * tokens embedded inside verbose AI labels like:
+ * "การพัฒนาเว็บไซต์ด้วย React (React.js)" -> ["react", "web development", ...]
+ */
+export function expandUserSkillKeys(userSkills: string[]): Map<string, string> {
+  const keyToLabel = new Map<string, string>();
+  for (const raw of userSkills) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const norm = normalizeSkill(clean);
+    const primary = CANONICAL.get(norm) ?? norm;
+    if (primary && !keyToLabel.has(primary)) keyToLabel.set(primary, clean);
+
+    // Extract parenthetical English terms, e.g. "(Frontend Web Development)" or "(React.js)"
+    for (const m of clean.matchAll(/\(([^)]+)\)/g)) {
+      const inner = normalizeSkill(m[1]);
+      if (inner) {
+        const innerCanon = CANONICAL.get(inner) ?? inner;
+        if (!keyToLabel.has(innerCanon)) keyToLabel.set(innerCanon, m[1].trim());
+      }
+    }
+
+    // Match any known synonym term appearing inside the skill phrase
+    const padded = ` ${norm} `;
+    for (const [term, canon] of CANONICAL.entries()) {
+      const hasThai = /[\u0e00-\u0e7f]/.test(term);
+      const hit = hasThai ? norm.includes(term) : padded.includes(` ${term} `);
+      if (hit && !keyToLabel.has(canon)) {
+        keyToLabel.set(canon, clean);
+      }
+    }
+  }
+  return keyToLabel;
+}
+
 export function matchSkills(userSkills: string[], requiredSkills: string[]) {
-  const userSet = new Set(userSkills.map(canonicalSkill).filter(Boolean));
+  const userKeyMap = expandUserSkillKeys(userSkills);
   const matched: string[] = [];
   const missing: string[] = [];
   for (const skill of requiredSkills) {
     const key = canonicalSkill(skill);
-    if (key && userSet.has(key)) matched.push(skill);
+    if (key && userKeyMap.has(key)) matched.push(skill);
     else missing.push(skill);
   }
   return { matched, missing };
@@ -93,29 +130,28 @@ export interface MatchContext {
 
 export function computeJobMatch(job: Job, context: MatchContext): JobMatch {
   const userSkills = uniqueSkills(context.userSkills);
+  const userKeyMap = expandUserSkillKeys(userSkills);
   const { matched, missing } = matchSkills(userSkills, job.required_skills ?? []);
   const nice = matchSkills(userSkills, job.nice_to_have ?? []).matched;
 
-  // Universal text matching: a user skill (ANY domain/language) found in the
-  // job's title, company, or description counts as evidence even when the
-  // posting has no structured required_skills list.
   const matchedSet = new Set(matched.map(canonicalSkill));
   const hay = normalizeSkill(
     `${job.title} ${job.company?.name ?? ''} ${job.description ?? ''} ${job.employment_type ?? ''}`,
   );
   const hayPadded = ` ${hay} `;
-  for (const skill of userSkills) {
-    const key = canonicalSkill(skill);
-    if (!key || matchedSet.has(key)) continue;
+
+  for (const [key, label] of userKeyMap.entries()) {
+    if (!key || key.length < 2 || matchedSet.has(key)) continue;
     const hasThai = /[\u0e00-\u0e7f]/.test(key);
     const found = hasThai ? hay.includes(key) : hayPadded.includes(` ${key} `);
     if (found) {
       matchedSet.add(key);
-      matched.push(skill);
+      matched.push(label);
     }
   }
 
-  const requiredCount = Math.max(1, job.required_skills?.length ?? 0);
+  const explicitRequired = job.required_skills?.length ?? 0;
+  const requiredCount = explicitRequired > 0 ? explicitRequired : Math.max(1, Math.min(3, matched.length || 2));
   const skillRatio = Math.min(1, matched.length / requiredCount);
   const skillScore = Math.round(skillRatio * 100);
 
@@ -123,15 +159,25 @@ export function computeJobMatch(job: Job, context: MatchContext): JobMatch {
   const reasons: string[] = [];
 
   if (matched.length > 0) {
-    reasons.push(`ตรงกับทักษะที่ต้องการ ${matched.length}/${requiredCount} ทักษะ`);
+    reasons.push(`ตรงกับทักษะในโปรไฟล์ ${matched.length} รายการ`);
   }
   if (userSkills.length === 0) {
     reasons.push('ยังไม่มีข้อมูลทักษะ — เพิ่มทักษะในเรซูเม่หรือวิเคราะห์พอร์ตโฟลิโอ');
   }
 
-  if (context.preferredCareer && job.career_en === context.preferredCareer) {
-    score += 20;
-    reasons.push('สายอาชีพตรงกับผลวิเคราะห์/เป้าหมายของคุณ');
+  const prefCareer = (context.preferredCareer ?? '').trim();
+  const prefNorm = normalizeSkill(prefCareer);
+  const titleNorm = normalizeSkill(job.title);
+  const careerMatches =
+    Boolean(prefCareer) &&
+    (job.career_en === prefCareer ||
+      (prefNorm.length >= 3 && (titleNorm.includes(prefNorm) || hay.includes(prefNorm))) ||
+      (userKeyMap.has('frontend') && /front[-\s]?end|react|next\.?js|web\s*developer/i.test(job.title)) ||
+      (userKeyMap.has('backend') && /back[-\s]?end|node\.?js|api|developer/i.test(job.title)));
+
+  if (careerMatches) {
+    score += 22;
+    reasons.push('สายอาชีพตรงกับผลวิเคราะห์ของคุณ');
   }
 
   const preferredLocation = (context.preferredLocation ?? '').trim();

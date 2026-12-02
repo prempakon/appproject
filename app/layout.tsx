@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
+import { AdminStudentBlocker } from "@/components/AdminStudentBlocker";
 import { AnalysisProvider } from "@/context/AnalysisContext";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+});
+
+const notoThai = Noto_Sans_Thai({
+  variable: "--font-thai",
+  subsets: ["thai", "latin"],
 });
 
 const geistMono = Geist_Mono({
@@ -20,18 +26,20 @@ export const metadata: Metadata = {
     template: "%s · LRU Portfolio",
   },
   description:
-    "แพลตฟอร์มพัฒนาอาชีพสำหรับทุกคน: วิเคราะห์ทักษะด้วย AI จับคู่งาน สร้างเรซูเม่พร้อม QR Code และดูเส้นทางอาชีพ — ฟรี ไม่มีระบบชำระเงิน",
+    "แพลตฟอร์มพัฒนาอาชีพและแฟ้มสะสมผลงาน: วิเคราะห์ทักษะด้วย AI จับคู่งาน สร้างเรซูเม่พร้อม QR Code และดูเส้นทางอาชีพ",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="th"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${notoThai.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <Navbar />
-        <AnalysisProvider>{children}</AnalysisProvider>
+        <AnalysisProvider>
+          <AdminStudentBlocker>{children}</AdminStudentBlocker>
+        </AnalysisProvider>
       </body>
     </html>
   );

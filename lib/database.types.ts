@@ -1,7 +1,7 @@
 // Types ตรงกับ supabase/schema.sql — ไฟล์เสริมเท่านั้น ไม่แตะโค้ดเดิม
 // ใช้ตอนย้ายจาก localStorage มา Supabase ในขั้นถัดไป
 
-export type UserRole = 'student' | 'admin';
+export type UserRole = 'student' | 'advisor' | 'admin';
 
 export type UserStatus =
   | 'นักศึกษา / บัณฑิตจบใหม่'
@@ -22,7 +22,9 @@ export interface Profile {
   name: string;
   avatar_url: string | null;
   institution: string | null;
+  faculty?: string | null;
   major: string | null;
+  advisor_id?: string | null;
   user_status: UserStatus | null;
   bio: string;
   github_link: string | null;
@@ -55,12 +57,11 @@ export interface AnalysisResult {
   analyzed_at: string;
 }
 
-// รายชื่อแอดมินเดิม (คงไว้ให้บัญชีเก่า) + กติกาใหม่: เมล @admin.com = แอดมิน
+// การตั้งสิทธิ์ admin ยึดจากตาราง profiles.role และ ADMIN_EMAILS ฝั่งเซิร์ฟเวอร์เท่านั้น
 export const ADMIN_EMAILS = ['admin@lru.ac.th', 'superadmin@lru.ac.th'];
 
 export function resolveRole(email: string): UserRole {
   const clean = email.trim().toLowerCase();
   if (ADMIN_EMAILS.includes(clean)) return 'admin';
-  if (clean.endsWith('@admin.com')) return 'admin';
   return 'student';
 }

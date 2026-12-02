@@ -332,7 +332,11 @@ export async function GET(req: NextRequest) {
       jobKeywords: effectiveInsight.jobKeywords,
       skills: effectiveInsight.skills,
     });
-    const boardQueryKey = `board:${safeQuery || 'all'}:${category || 'all'}:${locationFilter || 'all'}:${effectiveWorkMode || 'all'}`;
+    const roleCacheSlug = sanitizeJobQuery(
+      effectiveInsight.recommendedRole ?? effectiveInsight.careerEn ?? effectiveInsight.career ?? 'general',
+      3,
+    ).toLowerCase();
+    const boardQueryKey = `board-v2:${roleCacheSlug}:${safeQuery || 'all'}:${category || 'all'}:${locationFilter || 'all'}:${effectiveWorkMode || 'all'}`;
     try {
       let live: ExternalJob[] | null = null;
       if (user) {
@@ -358,7 +362,7 @@ export async function GET(req: NextRequest) {
             wantsRemote || !locationFilter || locationFilter === 'all' || locationFilter === REMOTE_LOCATION
               ? 'Thailand'
               : escapeFilterValue(locationFilter) || 'Thailand';
-          const serp = await fetchSerpApiJobs(apiKey, serpQuery, liveLevel, serpLocation);
+          const serp = await fetchSerpApiJobs(apiKey, serpQuery, liveLevel, serpLocation, liveKeywords);
           live = serp.jobs;
           serpError = serp.serpError;
           serpQuery = serp.serpQuery;
@@ -367,7 +371,7 @@ export async function GET(req: NextRequest) {
             ...job,
             skills: job.skills && job.skills.length > 0
               ? job.skills
-              : extractJobSkills(`${job.title} ${job.location} ${job.employment_type}`, matchCandidates),
+              : extractJobSkills(`${job.title} ${job.description ?? ''} ${job.location} ${job.employment_type}`, matchCandidates),
           }));
         } else {
           live = [];
@@ -506,6 +510,7 @@ function normalizeSerpApiJob(item: Row): ExternalJob | null {
     apply_link: applyLink,
     posted_at: String(ext.posted_at ?? ext.posted_at_text ?? '').trim(),
     source_publisher: String(item.via ?? '').trim() || 'Google Jobs',
+    description: typeof item.description === 'string' ? item.description.slice(0, 600) : '',
   };
 }
 
@@ -515,15 +520,31 @@ interface SerpApiResult {
   serpQuery: string;
 }
 
-async function serpApiSearch(apiKey: string, cleanQuery: string, location = 'Thailand'): Promise<{ items: Row[]; error: string | null }> {
-  const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(cleanQuery)}&location=${encodeURIComponent(location)}&gl=th&api_key=${apiKey}`;
+async function serpApiSearch(
+  apiKey: string,
+  cleanQuery: string,
+  location = 'Thailand',
+  nextPageToken?: string,
+): Promise<{ items: Row[]; nextToken: string | null; error: string | null }> {
+  const tokenParam = nextPageToken ? `&next_page_token=${encodeURIComponent(nextPageToken)}` : '';
+  const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(cleanQuery)}&location=${encodeURIComponent(location)}&gl=th${tokenParam}&api_key=${apiKey}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`SerpApi HTTP ${res.status}`);
   }
-  const body = (await res.json()) as { jobs_results?: Row[]; error?: string };
+  const body = (await res.json()) as {
+    jobs_results?: Row[];
+    serpapi_pagination?: { next_page_token?: unknown };
+    error?: string;
+  };
+  const nextToken =
+    typeof body.serpapi_pagination?.next_page_token === 'string' &&
+    body.serpapi_pagination.next_page_token.trim()
+      ? body.serpapi_pagination.next_page_token.trim()
+      : null;
   return {
     items: Array.isArray(body.jobs_results) ? body.jobs_results : [],
+    nextToken,
     error: typeof body.error === 'string' && body.error.trim() ? body.error.trim() : null,
   };
 }
@@ -533,30 +554,61 @@ async function fetchSerpApiJobs(
   query: string,
   level: JobLevel,
   location = 'Thailand',
+  extraKeywords: string[] = [],
 ): Promise<SerpApiResult> {
   const term = LEVEL_QUERY_TERM[level];
-  // Sanitize: strip parenthetical course/certificate text and cap `q` at 4
-  // words — works for ANY industry, Thai or English.
   const cleanQuery = sanitizeJobQuery(`${query} ${term}`, 4) || 'งานเปิดรับสมัคร';
-  let { items, error: serpError } = await serpApiSearch(apiKey, cleanQuery, location);
+  const firstPage = await serpApiSearch(apiKey, cleanQuery, location);
+  let allItems: Row[] = [...firstPage.items];
+  let serpError = firstPage.error;
+  let pageToken = firstPage.nextToken;
 
-  // Narrow multi-word query returned 0 results — retry once with only the
-  // first 2 core words of the same role (never switch industries).
-  if (items.length === 0 && !serpError) {
+  if (allItems.length === 0 && !serpError) {
     const words = cleanQuery.split(' ').filter(Boolean);
     if (words.length > 2) {
       const retryQuery = sanitizeJobQuery(words.slice(0, 2).join(' '), 4);
       if (retryQuery && retryQuery.toLowerCase() !== cleanQuery.toLowerCase()) {
         const retry = await serpApiSearch(apiKey, retryQuery, location);
-        items = retry.items;
+        allItems = [...retry.items];
+        pageToken = retry.nextToken;
         serpError = retry.error;
+      }
+    }
+  }
+
+  // Fetch up to 2 additional pages (total ~30 jobs) when available so users can paginate beyond 10 items.
+  for (let p = 0; p < 2 && pageToken && allItems.length < 30; p++) {
+    try {
+      const more = await serpApiSearch(apiKey, cleanQuery, location, pageToken);
+      if (more.items.length === 0) break;
+      allItems.push(...more.items);
+      pageToken = more.nextToken;
+    } catch {
+      break;
+    }
+  }
+
+  // If SerpApi did not return next_page_token (only 10 items), run complementary keyword queries to expand the pool.
+  if (allItems.length > 0 && allItems.length <= 12) {
+    const altCandidates = dedupeStrings(
+      extraKeywords
+        .map((kw) => sanitizeJobQuery(`${kw} ${term}`, 3))
+        .filter((kw) => kw && kw.toLowerCase() !== cleanQuery.toLowerCase()),
+    ).slice(0, 2);
+    for (const alt of altCandidates) {
+      if (allItems.length >= 28) break;
+      try {
+        const extra = await serpApiSearch(apiKey, alt, location);
+        if (extra.items.length > 0) allItems.push(...extra.items);
+      } catch {
+        // Best-effort expansion; keep primary items.
       }
     }
   }
 
   const seen = new Set<string>();
   const jobs: ExternalJob[] = [];
-  for (const raw of items) {
+  for (const raw of allItems) {
     const job = normalizeSerpApiJob(raw);
     if (!job) continue;
     const dedupeKey = job.job_id || `${job.title}::${job.company}`.toLowerCase();

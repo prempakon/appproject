@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import type { Profile, UserStatus } from './database.types';
+import type { Profile, UserRole, UserStatus } from './database.types';
 import type { ScoreDimensions } from './platform.types';
 import { resolveJobKeywords } from './jobSearch';
 import { radarScoresFromRow, rowNumber } from './analysisRows';
@@ -18,13 +18,24 @@ export async function getMyProfile(userId: string): Promise<Profile | null> {
 }
 
 export async function upsertMyProfile(userId: string, patch: Partial<Profile> & { email: string }) {
-  const { data, error } = await supabase
+  const fullPayload = { id: userId, ...patch };
+  const first = await supabase
     .from('profiles')
-    .upsert({ id: userId, ...patch }, { onConflict: 'id' })
+    .upsert(fullPayload, { onConflict: 'id' })
     .select()
     .single();
-  if (error) throw error;
-  return data as Profile;
+  if (!first.error) return first.data as Profile;
+
+  // Graceful fallback when `faculty` / `advisor_id` columns have not been migrated yet.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { faculty: _f, advisor_id: _a, ...legacyPayload } = fullPayload;
+  const fallback = await supabase
+    .from('profiles')
+    .upsert(legacyPayload, { onConflict: 'id' })
+    .select()
+    .single();
+  if (fallback.error) throw fallback.error;
+  return fallback.data as Profile;
 }
 
 export async function upsertMyProfileWithStatus(
@@ -49,7 +60,7 @@ export async function listProfilesForAdmin() {
   if (error) throw error;
   const { data: portfolios, error: pfErr } = await supabase
     .from('portfolios')
-    .select('id,user_id,title,file_url,file_type,created_at')
+    .select('*')
     .order('created_at', { ascending: false });
   if (pfErr) throw pfErr;
   // select('*') — optional columns (career_en, radar_scores, recommended_role…)
@@ -61,7 +72,16 @@ export async function listProfilesForAdmin() {
   if (anErr) throw anErr;
   return {
     profiles: (profiles ?? []) as Profile[],
-    portfolios: (portfolios ?? []) as { id: string; user_id: string; title: string; file_url: string; file_type: string; created_at: string }[],
+    portfolios: (portfolios ?? []) as {
+      id: string;
+      user_id: string;
+      title: string;
+      file_url: string;
+      file_type: string;
+      category?: string | null;
+      is_public?: boolean;
+      created_at: string;
+    }[],
     analyses: (analyses ?? []) as unknown as {
       portfolio_id: string;
       user_id: string;
@@ -89,12 +109,20 @@ export async function deleteProfileForAdmin(userId: string) {
 export async function adminUpdateProfile(userId: string, patch: {
   name: string;
   institution: string | null;
+  faculty?: string | null;
   major: string | null;
+  advisor_id?: string | null;
   user_status: UserStatus | null;
-  role: 'student' | 'admin';
+  role: UserRole;
 }) {
-  const { error } = await supabase.from('profiles').update(patch).eq('id', userId);
-  if (error) throw error;
+  const first = await supabase.from('profiles').update(patch).eq('id', userId);
+  if (!first.error) return;
+
+  // Graceful fallback if optional columns (faculty / advisor_id) have not been migrated yet.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { faculty: _f, advisor_id: _a, ...legacyPatch } = patch;
+  const fallback = await supabase.from('profiles').update(legacyPatch).eq('id', userId);
+  if (fallback.error) throw fallback.error;
 }
 
 export interface MyPortfolioRow {

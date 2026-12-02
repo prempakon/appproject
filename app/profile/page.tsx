@@ -2,8 +2,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { supabase } from '../../lib/supabaseClient';
-import { USER_STATUS_OPTIONS, type Profile, type UserStatus } from '../../lib/database.types';
+import { getCurrentRole } from '@/lib/auth';
+import { getMyProfile, upsertMyProfile } from '@/lib/profiles';
+import { uploadAvatarReal } from '@/lib/storage';
+import { listAdvisorsDirectory } from '@/lib/academic';
+import { supabase } from '@/lib/supabaseClient';
+import { USER_STATUS_OPTIONS, type Profile, type UserStatus } from '@/lib/database.types';
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -23,11 +27,7 @@ function initialsFrom(firstName: string, lastName: string, email: string) {
   const last = lastName.trim();
   if (first && last) return `${first[0]}${last[0]}`.toUpperCase();
   const single = first || last;
-  if (single) {
-    const parts = single.split(/\s+/).filter(Boolean);
-    if (parts.length > 1) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    return single.slice(0, 2).toUpperCase();
-  }
+  if (single) return single.slice(0, 2).toUpperCase();
   const prefix = (email.split('@')[0] ?? '').replace(/[^\p{L}\p{N}]/gu, '');
   return prefix ? prefix.slice(0, 2).toUpperCase() : '?';
 }
@@ -52,9 +52,12 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [backHref, setBackHref] = useState('/main');
   const [email, setEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
+
+  const [advisorLabel, setAdvisorLabel] = useState('');
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -63,7 +66,6 @@ export default function ProfilePage() {
   const [major, setMajor] = useState('');
   const [bio, setBio] = useState('');
 
-  // --- Strict auth guard: verify the Supabase user first, then query only that row. ---
   useEffect(() => {
     let cancelled = false;
 
@@ -80,23 +82,18 @@ export default function ProfilePage() {
       setUserId(user.id);
       setEmail(user.email ?? '');
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-
+      const [db, role, advisors] = await Promise.all([
+        getMyProfile(user.id).catch(() => null),
+        getCurrentRole().catch(() => 'student' as const),
+        listAdvisorsDirectory().catch(() => []),
+      ]);
       if (cancelled) return;
 
-      const local = readLocalProfile();
-      const db = (data as Profile | null) ?? null;
+      if (role === 'admin') setBackHref('/admin');
+      else if (role === 'advisor') setBackHref('/advisor');
+      else setBackHref('/main');
 
-      if (error && !db) {
-        setFeedback({
-          type: 'error',
-          message: `โหลดข้อมูลโปรไฟล์ไม่สำเร็จ: ${error.message}`,
-        });
-      }
+      const local = readLocalProfile();
 
       const nameSource = db?.name || (typeof local?.name === 'string' ? local.name : '');
       const { firstName: first, lastName: last } = splitName(nameSource);
@@ -105,10 +102,21 @@ export default function ProfilePage() {
       setLastName(last);
       setUserStatus(db?.user_status ?? '');
       setInstitution(db?.institution ?? (typeof local?.institution === 'string' ? local.institution : ''));
-      setMajor(db?.major ?? (typeof local?.major === 'string' ? local.major : ''));
+      setMajor(
+        db?.major && db.major !== '-'
+          ? db.major
+          : typeof local?.major === 'string' && local.major !== '-'
+            ? local.major
+            : '',
+      );
       const bioSource = db?.bio ?? (typeof local?.bio === 'string' ? local.bio : '');
       setBio(bioSource === LEGACY_BIO ? '' : bioSource ?? '');
       setAvatarUrl(db?.avatar_url ?? null);
+
+      if (db?.advisor_id) {
+        const adv = advisors.find((a) => a.id === db.advisor_id);
+        if (adv) setAdvisorLabel(`${adv.name} (${adv.email})`);
+      }
       setLoading(false);
     })().catch((error: unknown) => {
       if (cancelled) return;
@@ -137,130 +145,94 @@ export default function ProfilePage() {
     userStatus: UserStatus | '';
   }) => {
     try {
-      window.localStorage.setItem('userProfile', JSON.stringify({
-        name: patch.name,
-        avatar: patch.avatarUrl ?? '',
-        institution: patch.institution,
-        major: patch.major,
-        bio: patch.bio || LEGACY_BIO,
-        userStatus: patch.userStatus,
-      }));
+      window.localStorage.setItem(
+        'userProfile',
+        JSON.stringify({
+          name: patch.name,
+          avatar: patch.avatarUrl ?? '',
+          institution: patch.institution,
+          major: patch.major,
+          bio: patch.bio || LEGACY_BIO,
+          userStatus: patch.userStatus,
+        }),
+      );
       if (email) window.localStorage.setItem('userEmail', email);
-    } catch (error) {
-      // Non-critical: the DB write already succeeded, only the local mirror failed.
-      console.warn('บันทึกสำรองใน localStorage ไม่สำเร็จ', error);
+    } catch {
+      // Non-critical local mirror.
     }
   };
 
   const handleAvatarChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || !userId) return;
 
     if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
-      setFeedback({ type: 'error', message: 'รองรับเฉพาะไฟล์รูปภาพ JPG, PNG หรือ WEBP เท่านั้น' });
+      setFeedback({ type: 'error', message: 'รองรับเฉพาะไฟล์รูปภาพ JPG, PNG หรือ WEBP' });
       return;
     }
-
     if (file.size > MAX_AVATAR_BYTES) {
-      setFeedback({ type: 'error', message: 'ไฟล์รูปภาพต้องมีขนาดไม่เกิน 5MB' });
-      return;
-    }
-
-    if (!userId) {
-      router.replace('/login?redirect=/profile');
+      setFeedback({ type: 'error', message: 'ขนาดรูปโปรไฟล์ต้องไม่เกิน 5 MB' });
       return;
     }
 
     setUploading(true);
     setFeedback(null);
-
     try {
-      const { uploadAvatarReal } = await import('../../lib/storage');
-      const publicUrl = await uploadAvatarReal(userId, file);
-
-      const { error } = await supabase
-        .from('profiles')
-        .update({ avatar_url: publicUrl })
-        .eq('id', userId);
-      if (error) throw error;
-
+      const publicUrl = `${await uploadAvatarReal(userId, file)}?t=${Date.now()}`;
+      await upsertMyProfile(userId, { email, avatar_url: publicUrl });
       setAvatarUrl(publicUrl);
       persistLocalProfile({
-        name: fullName,
+        name: displayName,
         avatarUrl: publicUrl,
-        institution,
-        major,
-        bio,
+        institution: institution.trim(),
+        major: major.trim(),
+        bio: bio.trim(),
         userStatus,
       });
-      setFeedback({ type: 'success', message: 'เปลี่ยนรูปโปรไฟล์เรียบร้อยแล้ว' });
-    } catch (error) {
+      setFeedback({ type: 'success', message: 'อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว' });
+    } catch (err) {
       setFeedback({
         type: 'error',
-        message: `อัปโหลดรูปโปรไฟล์ไม่สำเร็จ: ${error instanceof Error ? error.message : 'ไม่ทราบสาเหตุ'}`,
+        message: `อัปโหลดรูปโปรไฟล์ไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`,
       });
     } finally {
       setUploading(false);
     }
   };
 
-  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-
-    if (!userId) {
-      router.replace('/login?redirect=/profile');
-      return;
-    }
-
-    if (!firstName.trim()) {
-      setFeedback({ type: 'error', message: 'กรุณากรอกชื่อจริงก่อนบันทึก' });
+    if (!userId) return;
+    if (!fullName) {
+      setFeedback({ type: 'error', message: 'กรุณากรอกชื่อ-นามสกุล' });
       return;
     }
 
     setSaving(true);
     setFeedback(null);
-
-    const patch = {
-      email,
-      name: fullName,
-      avatar_url: avatarUrl,
-      user_status: userStatus || null,
-      institution: institution.trim() || null,
-      major: major.trim() || null,
-      bio: bio.trim(),
-    };
-
     try {
-      const { data: updated, error: updateError } = await supabase
-        .from('profiles')
-        .update(patch)
-        .eq('id', userId)
-        .select('id');
-
-      if (updateError) throw updateError;
-
-      if (!updated || updated.length === 0) {
-        const { error: insertError } = await supabase.from('profiles').insert({
-          id: userId,
-          ...patch,
-        });
-        if (insertError) throw insertError;
-      }
-
-      persistLocalProfile({
+      const saved = await upsertMyProfile(userId, {
+        email,
         name: fullName,
+        institution: institution.trim() || null,
+        major: major.trim() || null,
+        user_status: userStatus || null,
+        bio: bio.trim() || LEGACY_BIO,
+      });
+      persistLocalProfile({
+        name: saved.name,
         avatarUrl,
-        institution: institution.trim(),
-        major: major.trim(),
+        institution: saved.institution ?? '',
+        major: saved.major ?? '',
         bio: bio.trim(),
         userStatus,
       });
-      setFeedback({ type: 'success', message: 'บันทึกโปรไฟล์เรียบร้อยแล้ว' });
-    } catch (error) {
+      setFeedback({ type: 'success', message: 'บันทึกข้อมูลโปรไฟล์เรียบร้อยแล้ว' });
+    } catch (err) {
       setFeedback({
         type: 'error',
-        message: `บันทึกโปรไฟล์ไม่สำเร็จ: ${error instanceof Error ? error.message : 'ไม่ทราบสาเหตุ'}`,
+        message: `บันทึกข้อมูลไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`,
       });
     } finally {
       setSaving(false);
@@ -269,31 +241,27 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <main className="min-h-[calc(100vh-4rem)] bg-slate-50/70 py-8 px-4">
-        <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 sm:p-8">
-          <div className="h-24 w-24 rounded-full bg-slate-100 mx-auto animate-pulse" />
-          <p className="mt-6 text-center text-sm font-bold text-slate-500">กำลังตรวจสอบสิทธิ์และโหลดข้อมูลโปรไฟล์...</p>
-        </div>
+      <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-mesh p-6">
+        <p className="animate-pulse text-sm font-bold text-slate-600">กำลังโหลดข้อมูลโปรไฟล์...</p>
       </main>
     );
   }
 
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-slate-50/70 py-8 px-4">
-      <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 sm:p-8">
-        {/* Header */}
+    <main className="min-h-[calc(100vh-4rem)] bg-mesh px-4 py-8">
+      <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200/80 bg-white/95 p-6 shadow-xl backdrop-blur-md sm:p-8">
         <div className="flex flex-col items-center border-b border-slate-100 pb-6 text-center">
           {avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={avatarUrl}
               alt={`รูปโปรไฟล์ของ ${displayName}`}
-              className="w-24 h-24 rounded-full object-cover border-2 border-slate-200 shadow-sm mx-auto"
+              className="mx-auto h-24 w-24 rounded-full border-2 border-slate-200 object-cover shadow-sm"
             />
           ) : (
             <div
               aria-label={`อักษรย่อของ ${displayName}`}
-              className="w-24 h-24 rounded-full bg-blue-600 text-white text-2xl font-bold flex items-center justify-center mx-auto"
+              className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#831843] via-[#E11D48] to-[#F97316] text-2xl font-black text-white"
             >
               {initials}
             </div>
@@ -313,14 +281,13 @@ export default function ProfilePage() {
             type="button"
             onClick={() => avatarInputRef.current?.click()}
             disabled={uploading}
-            className="mt-4 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
+            className="mt-4 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
           >
             {uploading ? 'กำลังอัปโหลด...' : 'เปลี่ยนรูปโปรไฟล์'}
           </button>
           <p className="mt-2 text-[11px] font-medium text-slate-400">JPG, PNG หรือ WEBP — ไม่เกิน 5MB</p>
         </div>
 
-        {/* Feedback */}
         {feedback && (
           <div
             role="status"
@@ -336,97 +303,96 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* Editable profile form */}
-        <form onSubmit={handleSave} className="mt-6 space-y-5">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <form onSubmit={handleSave} className="mt-6 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">ชื่อจริง</span>
+              <span className="mb-1.5 block text-xs font-extrabold text-slate-700">ชื่อจริง</span>
               <input
                 type="text"
                 value={firstName}
-                onChange={(event) => setFirstName(event.target.value)}
+                onChange={(e) => setFirstName(e.target.value)}
                 placeholder="เช่น สมชาย"
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-colors focus:border-blue-400"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
               />
             </label>
-
             <label className="block">
-              <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">นามสกุล</span>
+              <span className="mb-1.5 block text-xs font-extrabold text-slate-700">นามสกุล</span>
               <input
                 type="text"
                 value={lastName}
-                onChange={(event) => setLastName(event.target.value)}
+                onChange={(e) => setLastName(e.target.value)}
                 placeholder="เช่น ใจดี"
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-colors focus:border-blue-400"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-extrabold text-slate-700">สถานะปัจจุบัน</span>
+              <select
+                value={userStatus}
+                onChange={(e) => setUserStatus(e.target.value as UserStatus | '')}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+              >
+                <option value="">ยังไม่ระบุ</option>
+                {USER_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-extrabold text-slate-700">สถานศึกษา / องค์กรปัจจุบัน (ไม่บังคับ)</span>
+              <input
+                type="text"
+                value={institution}
+                onChange={(e) => setInstitution(e.target.value)}
+                placeholder="เช่น มหาวิทยาลัย, บริษัท หรือองค์กร"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
               />
             </label>
           </div>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">สถานะปัจจุบัน</span>
-            <select
-              value={userStatus}
-              onChange={(event) => setUserStatus(event.target.value as UserStatus | '')}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-colors focus:border-blue-400"
-            >
-              <option value="">ยังไม่ระบุ</option>
-              {USER_STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">
-              สถานศึกษา / องค์กรปัจจุบัน (ไม่บังคับ)
-            </span>
-            <input
-              type="text"
-              value={institution}
-              onChange={(event) => setInstitution(event.target.value)}
-              placeholder="เช่น มหาวิทยาลัย, บริษัท หรือองค์กร (ถ้ามี)"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-colors focus:border-blue-400"
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">
-              สาขาวิชา / สายงานที่เชี่ยวชาญ
-            </span>
+            <span className="mb-1.5 block text-xs font-extrabold text-slate-700">สาขาวิชา / สายงานที่เชี่ยวชาญ</span>
             <input
               type="text"
               value={major}
-              onChange={(event) => setMajor(event.target.value)}
-              placeholder="เช่น วิทยาการคอมพิวเตอร์, การตลาด, วิศวกรรม"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-colors focus:border-blue-400"
+              onChange={(e) => setMajor(e.target.value)}
+              placeholder="เช่น วิทยาการคอมพิวเตอร์, การตลาด, นักพัฒนาเว็บ"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
             />
           </label>
 
+          {advisorLabel && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-600">
+              อาจารย์ที่ปรึกษาประจำตัว: <span className="text-slate-900">{advisorLabel}</span>
+            </div>
+          )}
+
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-slate-500">
-              คำอธิบายตัวตน (BIO)
-            </span>
+            <span className="mb-1.5 block text-xs font-extrabold text-slate-700">คำอธิบายตัวตน (BIO)</span>
             <textarea
               value={bio}
-              onChange={(event) => setBio(event.target.value)}
-              rows={4}
+              onChange={(e) => setBio(e.target.value)}
+              rows={3}
               placeholder="เล่าสั้น ๆ ว่าคุณทำอะไร ถนัดอะไร และกำลังมองหาโอกาสแบบไหน"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:border-blue-400"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white"
             />
           </label>
 
           <div className="flex flex-col gap-3 pt-2 sm:flex-row">
             <button
               type="button"
-              onClick={() => router.push('/main')}
-              className="flex-1 rounded-xl border border-slate-200 py-3.5 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-50"
+              onClick={() => router.push(backHref)}
+              className="flex-1 rounded-full border border-slate-200 py-3.5 text-sm font-extrabold text-slate-600 transition-colors hover:bg-slate-50"
             >
               ← กลับหน้าหลัก
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 rounded-xl bg-[#1c58f6] py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-500/25 transition-all hover:bg-blue-700 active:scale-[0.99] disabled:opacity-60"
+              className="flex-1 rounded-full bg-[#141418] py-3.5 text-sm font-extrabold text-white shadow-md transition-all hover:bg-[#27272F] active:scale-[0.99] disabled:opacity-60"
             >
               {saving ? 'กำลังบันทึก...' : 'บันทึกข้อมูลโปรไฟล์'}
             </button>

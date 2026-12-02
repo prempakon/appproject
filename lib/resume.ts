@@ -355,6 +355,7 @@ export async function savePublicResume(
   userId: string,
   data: ResumeData,
   slug: string,
+  isPublic = true,
 ): Promise<SavedResume> {
   const { supabase } = await import('./supabaseClient');
   const { data: row, error } = await supabase
@@ -364,7 +365,7 @@ export async function savePublicResume(
         user_id: userId,
         slug,
         data: normalizeResume(data),
-        is_public: true,
+        is_public: isPublic,
       },
       { onConflict: 'slug' },
     )
@@ -372,6 +373,37 @@ export async function savePublicResume(
     .single();
   if (error) throw error;
   return { ...row, data: normalizeResume(row.data) } as SavedResume;
+}
+
+export async function loadMySavedResume(userId: string): Promise<SavedResume | null> {
+  try {
+    const { supabase } = await import('./supabaseClient');
+    const { data, error } = await supabase
+      .from('resumes')
+      .select('id,user_id,slug,data,is_public,created_at,updated_at')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    return { ...data, data: normalizeResume(data.data) } as SavedResume;
+  } catch {
+    return null;
+  }
+}
+
+export async function setMyResumeVisibility(
+  userId: string,
+  slug: string,
+  isPublic: boolean,
+): Promise<void> {
+  const { supabase } = await import('./supabaseClient');
+  const { error } = await supabase
+    .from('resumes')
+    .update({ is_public: isPublic })
+    .eq('user_id', userId)
+    .eq('slug', slug);
+  if (error) throw error;
 }
 
 export async function loadPublicResume(slug: string): Promise<ResumeData | null> {

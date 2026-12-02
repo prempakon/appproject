@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AnalysisResultView } from '../../components/AnalysisResultView';
+import { downloadElementAsPdf } from '../../lib/pdf';
 import type { ScoreDimensions } from '../../lib/platform.types';
 
 function clampScore(value: unknown, fallback: number) {
@@ -85,67 +86,17 @@ export default function ResultModal({ isOpen, onClose, files, analyzedAt, analys
   const downloadPdf = async () => {
     if (!reportRef.current || downloading) return;
     setDownloading(true);
-    const root = reportRef.current;
-    const prevRootMax = root.style.maxHeight;
-    const prevRootOverflow = root.style.overflow;
-    const body = root.querySelector<HTMLElement>('[data-report-body]');
+    const body = reportRef.current.querySelector<HTMLElement>('[data-report-body]');
     const prevBodyMax = body?.style.maxHeight ?? '';
     const prevBodyOverflow = body?.style.overflow ?? '';
-    const hidden: { el: HTMLElement; prev: string }[] = [];
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import('html2canvas-pro'),
-        import('jspdf'),
-      ]);
-      // คลายความสูงให้เนื้อหาทั้งหมดเรนเดอร์ครบ (ของที่เลื่อนลงไปจะได้ไม่ถูกตัด)
-      root.style.maxHeight = 'none';
-      root.style.overflow = 'visible';
       if (body) {
         body.style.maxHeight = 'none';
         body.style.overflow = 'visible';
       }
-      // ซ่อนส่วนที่ไม่เอาใน PDF (ปุ่มกด) ตรงๆ ไม่พึ่ง option ของ lib
-      root.querySelectorAll<HTMLElement>('[data-pdf-hide]').forEach((el) => {
-        hidden.push({ el, prev: el.style.display });
-        el.style.display = 'none';
-      });
-      await document.fonts?.ready;
-      const canvas = await html2canvas(root, { scale: 2, backgroundColor: '#ffffff' });
-      const imgData = canvas.toDataURL('image/png');
-      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 10;
-      const imgW = pageW - margin * 2;
-      const imgH = (canvas.height * imgW) / canvas.width;
-      if (imgH <= pageH - margin * 2) {
-        pdf.addImage(imgData, 'PNG', margin, margin, imgW, imgH);
-      } else {
-        // ตัดหลายหน้าตามความสูง A4
-        const pxPerMm = canvas.width / imgW;
-        const pagePx = Math.floor((pageH - margin * 2) * pxPerMm);
-        let done = 0;
-        let first = true;
-        while (done < canvas.height) {
-          const sliceH = Math.min(pagePx, canvas.height - done);
-          const slice = document.createElement('canvas');
-          slice.width = canvas.width;
-          slice.height = sliceH;
-          slice.getContext('2d')?.drawImage(canvas, 0, done, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
-          if (!first) pdf.addPage();
-          pdf.addImage(slice.toDataURL('image/png'), 'PNG', margin, margin, imgW, (sliceH * imgW) / canvas.width);
-          done += sliceH;
-          first = false;
-        }
-      }
       const stamp = new Date().toISOString().slice(0, 10);
-      pdf.save(`ผลวิเคราะห์ทักษะ-${stamp}.pdf`);
+      await downloadElementAsPdf(reportRef.current, `ผลวิเคราะห์ทักษะ-${stamp}.pdf`);
     } finally {
-      hidden.forEach(({ el, prev }) => {
-        el.style.display = prev;
-      });
-      root.style.maxHeight = prevRootMax;
-      root.style.overflow = prevRootOverflow;
       if (body) {
         body.style.maxHeight = prevBodyMax;
         body.style.overflow = prevBodyOverflow;

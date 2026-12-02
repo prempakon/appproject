@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #fff2e6;
   --foreground: #171717;
 }
 
@@ -12,6 +12,14 @@
   --font-mono: var(--font-geist-mono);
 }
 
+@theme {
+  /* Warm palette matching the signed-in home: crimson / orange / plum on peach neutrals */
+  --color-blue-50: #fff1f4; --color-blue-100: #ffe0e8; --color-blue-200: #fec5d3; --color-blue-300: #fda0b8; --color-blue-400: #f66a8f; --color-blue-500: #e83c6c; --color-blue-600: #d91b5c; --color-blue-700: #b4134b; --color-blue-800: #8f1240; --color-blue-900: #6b1d5e; --color-blue-950: #4a1240;
+  --color-indigo-50: #fff7ed; --color-indigo-100: #ffedd5; --color-indigo-200: #fed7aa; --color-indigo-300: #fdba74; --color-indigo-400: #fb923c; --color-indigo-500: #f97316; --color-indigo-600: #ea580c; --color-indigo-700: #c2410c; --color-indigo-800: #9a3412; --color-indigo-900: #7c2d12; --color-indigo-950: #431407;
+  --color-violet-50: #fdf2f8; --color-violet-100: #fae8ff; --color-violet-200: #f3d0fe; --color-violet-300: #e9a8f5; --color-violet-400: #c765d9; --color-violet-500: #a63cc0; --color-violet-600: #8b2a9e; --color-violet-700: #6b1d5e; --color-violet-800: #561750; --color-violet-900: #3f1038; --color-violet-950: #2a0a26;
+  --color-slate-50: #fffaf6; --color-slate-100: #fbefe6; --color-slate-200: #f0d9c9; --color-slate-300: #e3c2ad; --color-slate-400: #b09a8f; --color-slate-500: #7d6b64; --color-slate-600: #5e4e49; --color-slate-700: #44373a; --color-slate-800: #2a2429; --color-slate-900: #18181b; --color-slate-950: #0c0a0b;
+  --color-gray-50: #fffaf6; --color-gray-100: #fbefe6; --color-gray-200: #f0d9c9; --color-gray-300: #e3c2ad; --color-gray-400: #b09a8f; --color-gray-500: #7d6b64; --color-gray-600: #5e4e49; --color-gray-700: #44373a; --color-gray-800: #2a2429; --color-gray-900: #18181b;
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
@@ -22,14 +30,14 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-thai), var(--font-geist-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: #dbeafe;
-  color: #1e3a8a;
+  background: #fbcfe8;
+  color: #6b1d5e;
 }
 
 html {
@@ -107,3 +115,17 @@ html {
 .exploration-badge {
   @apply inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-extrabold text-blue-700;
 }
+
+/* Shared page backdrop - warm peach gradient, same as the signed-in home */
+.bg-mesh {
+  background-color: #fbdcc8;
+  background-image: radial-gradient(ellipse at top left, #fff2e6 0%, #fbdcc8 44%, #f7cbb4 78%, #fce4d4 100%);
+  background-attachment: fixed;
+  color: #09090b;
+}
+
+/* Consistent interaction feel */
+button, a { -webkit-tap-highlight-color: transparent; }
+button:not(:disabled), [role=button] { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #d91b5c; outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; }

@@ -1,4 +1,3 @@
-import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 import type {
   ResumeAccent,
   ResumeCertificate,
@@ -272,38 +271,6 @@ export function normalizeResume(value: unknown): ResumeData {
   });
 }
 
-const PRIVATE_DOCUMENT_RE = /กยศ|student\s*loan|บัตรประชาชน|citizen\s*id|\bid\s*card\b|ใบขับขี่|passport|หนังสือเดินทาง/i;
-const MILITARY_DOCUMENT_RE = /ทหาร|เกณฑ์|military|exempt|ยกเว้น/i;
-const CERTIFICATE_DOCUMENT_RE = /เกียรติบัตร|ใบรับรอง|certificate|certification|รางวัล|award/i;
-const PROJECT_DOCUMENT_RE = /ผลงาน|โปรเจกต์|project|portfolio|โครงงาน|ชิ้นงาน/i;
-
-/** Private documents are never exposed on the public QR resume. */
-export function isPrivateSupportingDocument(doc: ResumeSupportingDocument): boolean {
-  return PRIVATE_DOCUMENT_RE.test(`${doc.category} ${doc.title}`);
-}
-
-/**
- * Build the public version of a resume: only owner-approved supporting
- * documents are embedded, and private categories (กยศ./ID card) are removed
- * even if the owner accidentally toggled a group on.
- */
-export function publicResumeData(resume: ResumeData): ResumeData {
-  const sharing = resume.documentSharing ?? {
-    certificates: false,
-    projects: false,
-    militaryExemption: false,
-  };
-  const documents = (resume.documents ?? []).filter((doc) => {
-    if (isPrivateSupportingDocument(doc)) return false;
-    const hay = `${doc.category} ${doc.title}`;
-    if (MILITARY_DOCUMENT_RE.test(hay)) return sharing.militaryExemption;
-    if (CERTIFICATE_DOCUMENT_RE.test(hay)) return sharing.certificates;
-    if (PROJECT_DOCUMENT_RE.test(hay)) return sharing.projects;
-    return false;
-  });
-  return { ...resume, documents: documents.slice(0, 6) };
-}
-
 export function loadResumeDraft(): ResumeData | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -320,20 +287,6 @@ export function saveResumeDraft(data: ResumeData): void {
     window.localStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(data));
   } catch {
     // Draft is a convenience; ignore quota errors.
-  }
-}
-
-export function encodeResumePayload(data: ResumeData): string {
-  return compressToEncodedURIComponent(JSON.stringify(normalizeResume(data)));
-}
-
-export function decodeResumePayload(payload: string): ResumeData | null {
-  try {
-    const json = decompressFromEncodedURIComponent(payload);
-    if (!json) return null;
-    return normalizeResume(JSON.parse(json));
-  } catch {
-    return null;
   }
 }
 
@@ -390,60 +343,4 @@ export async function loadMySavedResume(userId: string): Promise<SavedResume | n
   } catch {
     return null;
   }
-}
-
-export async function setMyResumeVisibility(
-  userId: string,
-  slug: string,
-  isPublic: boolean,
-): Promise<void> {
-  const { supabase } = await import('./supabaseClient');
-  const { error } = await supabase
-    .from('resumes')
-    .update({ is_public: isPublic })
-    .eq('user_id', userId)
-    .eq('slug', slug);
-  if (error) throw error;
-}
-
-export async function loadPublicResume(slug: string): Promise<ResumeData | null> {
-  try {
-    const { supabase } = await import('./supabaseClient');
-    const { data, error } = await supabase
-      .from('resumes')
-      .select('data,is_public')
-      .eq('slug', slug)
-      .eq('is_public', true)
-      .maybeSingle();
-    if (error) throw error;
-    return data ? normalizeResume(data.data) : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function loadResumeById(id: string): Promise<ResumeData | null> {
-  try {
-    const { supabase } = await import('./supabaseClient');
-    const { data, error } = await supabase
-      .from('resumes')
-      .select('data,is_public,user_id')
-      .eq('id', id)
-      .eq('is_public', true)
-      .maybeSingle();
-    if (error) throw error;
-    return data ? normalizeResume(data.data) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function resumeSharePath(data: ResumeData, slug?: string | null, id?: string | null): string {
-  if (id) return `/resume/${encodeURIComponent(id)}`;
-  if (slug) return `/resume/view?slug=${encodeURIComponent(slug)}`;
-  return `/resume/view?d=${encodeURIComponent(encodeResumePayload(data))}`;
-}
-
-export function resumeSkillList(data: ResumeData | null): string[] {
-  return data?.skills?.filter(Boolean) ?? [];
 }

@@ -1,0 +1,133 @@
+// Local/DB override helpers so Admin Tab 1 can Create, Edit, and Promote Tier 1/2 places cleanly.
+import { supabase } from './supabaseClient';
+import { loadPendingReviews } from './internshipAdmin';
+import type { InternshipPlace } from './internshipMatching';
+
+const PLACE_OVERRIDES_KEY = 'lru_intern_place_overrides_v2';
+const CUSTOM_T1_KEY = 'lru_intern_custom_orgs_v1';
+const DATA_EVENT = 'lru-intern-data-change';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function loadPlaceOverrides(): Record<string, Partial<InternshipPlace>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PLACE_OVERRIDES_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, Partial<InternshipPlace>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveEditedInternshipPlace(updated: InternshipPlace): void {
+  if (typeof window !== 'undefined') {
+    try {
+      const map = loadPlaceOverrides();
+      map[updated.id] = updated;
+      window.localStorage.setItem(PLACE_OVERRIDES_KEY, JSON.stringify(map));
+      window.dispatchEvent(new Event(DATA_EVENT));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  void persistPlaceEditToSupabase(updated);
+}
+
+async function persistPlaceEditToSupabase(updated: InternshipPlace): Promise<void> {
+  if (!UUID_RE.test(updated.id)) return;
+  try {
+    if (updated.tier === 1) {
+      await supabase
+        .from('internship_organizations')
+        .update({
+          name: updated.name,
+          role_summary: updated.role ?? null,
+          department: updated.department ?? null,
+          address: updated.address ?? null,
+          province: updated.province,
+          work_mode: updated.mode,
+          allowance: updated.allowance,
+          majors: updated.majors,
+          skills: updated.skills,
+          description: updated.description,
+          contact_name: updated.contactName ?? null,
+          contact_position: updated.contactPosition ?? null,
+          contact_phone: updated.contactPhone ?? null,
+          contact_email: updated.contactEmail ?? null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', updated.id);
+    } else {
+      await supabase
+        .from('internship_postings')
+        .update({
+          title: updated.name,
+          province: updated.province,
+          work_mode: updated.mode,
+          allowance: updated.allowance,
+          majors: updated.majors,
+          skills: updated.skills,
+          description: updated.description,
+        })
+        .eq('id', updated.id);
+    }
+  } catch {
+    // Local override keeps UI consistent if DB table/policy is unavailable.
+  }
+}
+
+export function applyPlaceOverrides(places: InternshipPlace[]): InternshipPlace[] {
+  const map = loadPlaceOverrides();
+  const approvedReviews = loadPendingReviews().filter((r) => r.status === 'approved');
+  const hasOverrides = Object.keys(map).length > 0;
+  if (!hasOverrides && approvedReviews.length === 0) return places;
+
+  return places.map((place) => {
+    const base = map[place.id] ? { ...place, ...map[place.id] } : place;
+    if (base.tier !== 1 || approvedReviews.length === 0) return base;
+    const key = base.name.trim().toLowerCase();
+    const matched = approvedReviews.filter((r) => r.organizationName.trim().toLowerCase() === key);
+    if (matched.length === 0) return base;
+    const existing = base.reviews ?? [];
+    const seenQuotes = new Set(existing.map((r) => r.quote.trim()));
+    const added = matched
+      .filter((r) => r.quote.trim() && !seenQuotes.has(r.quote.trim()))
+      .map((r) => ({ quote: r.quote, tags: r.tags, author: r.cohort, academicYear: 2569 }));
+    return added.length > 0 ? { ...base, reviews: [...added, ...existing] } : base;
+  });
+}
+
+export function addCustomTier1Organization(place: InternshipPlace): void {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(CUSTOM_T1_KEY);
+      const existing: InternshipPlace[] = raw ? (JSON.parse(raw) as InternshipPlace[]) : [];
+      const merged = [place, ...existing.filter((p) => p.id !== place.id)];
+      window.localStorage.setItem(CUSTOM_T1_KEY, JSON.stringify(merged));
+      window.dispatchEvent(new Event(DATA_EVENT));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  void supabase
+    .from('internship_organizations')
+    .insert({
+      name: place.name,
+      role_summary: place.role ?? null,
+      department: place.department ?? null,
+      address: place.address ?? null,
+      province: place.province,
+      work_mode: place.mode,
+      allowance: place.allowance,
+      majors: place.majors,
+      skills: place.skills,
+      description: place.description,
+      senior_count: place.seniorCount ?? 1,
+      latest_year: place.latestYear ?? 2569,
+      contact_name: place.contactName ?? null,
+      contact_position: place.contactPosition ?? null,
+      contact_phone: place.contactPhone ?? null,
+      contact_email: place.contactEmail ?? null,
+      is_verified: true,
+    })
+    .then(() => null, () => null);
+}

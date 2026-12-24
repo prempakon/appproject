@@ -49,9 +49,6 @@
       ],
       "legal": [
         { "path": "app/main/zz_probe.ts", "content": "export const zzProbe = 1;\n" }
-      ],
-      "exceptions": [
-        { "path": "app/components/", "reason": "ADR-0001 legacy shared components folder", "expires": "2027-02-28" }
       ]
     },
     {
@@ -69,9 +66,6 @@
       ],
       "legal": [
         { "path": "lib/zz_probe.ts", "content": "import { CAREER_OPTIONS } from '@/lib/careers';\nexport const x = CAREER_OPTIONS;\n" }
-      ],
-      "exceptions": [
-        { "path": "components/AnalysisResultView.tsx", "reason": "ADR-0001 imports RadarChart from legacy app/components/", "expires": "2027-02-28" }
       ]
     },
     {
@@ -91,14 +85,7 @@
         { "path": "app/sample-feature/zz_probe.ts", "content": "import { CAREER_OPTIONS } from '@/lib/careers';\nexport const x = CAREER_OPTIONS;\n" }
       ],
       "exceptions": [
-        { "path": "app/analytics/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/auth/callback/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/gallery/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/jobs/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/main/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/profile/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/resume/view/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" },
-        { "path": "app/setup/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" }
+        { "path": "app/auth/callback/page.tsx", "reason": "ADR-0001 legacy direct query", "expires": "2027-02-28" }
       ]
     },
     {
@@ -116,27 +103,6 @@
       ],
       "legal": [
         { "path": "lib/zz_probe.ts", "content": "export const ok = true;\n" }
-      ],
-      "exceptions": [
-        { "path": "app/main/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/resume/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/gallery/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/jobs/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/admin/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/analytics/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/api/jobs/route.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/admin/jobs/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "components/PostLoginDashboard.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/resume/view/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/api/analyze/route.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/setup/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "components/LandingPage.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "components/AnalysisResultView.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "app/profile/page.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "lib/resume.ts", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "components/JobRecommendationsSection.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" },
-        { "path": "lib/demoProfiles.ts", "reason": "ADR-0002 static demo dataset", "expires": "2027-02-28" },
-        { "path": "components/Navbar.tsx", "reason": "ADR-0002 hotspot to split", "expires": "2027-02-28" }
       ]
     },
     {
@@ -162,8 +128,6 @@
         { "path": "supabase/add_raw_input.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
         { "path": "supabase/add_skill_notes.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
         { "path": "supabase/fix_jobs_real.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
-        { "path": "supabase/fix_rls_admin.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
-        { "path": "supabase/fix_rls_strict.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
         { "path": "supabase/fix_storage_delete.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
         { "path": "supabase/lockdown_jobs.sql", "reason": "ADR-0003 legacy root sql", "expires": "2027-02-28" },
         { "path": "supabase/schema.sql", "reason": "ADR-0003 initial schema", "expires": "2027-02-28" },

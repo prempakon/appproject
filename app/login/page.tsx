@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -11,21 +12,20 @@ import {
   updatePasswordReal,
   verifyRecoveryFromUrl,
 } from '@/lib/auth';
-import { getMyProfile } from '@/lib/profiles';
+import { getMyProfile, isStudentProfileComplete } from '@/lib/profiles';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 
 type AuthMode = 'signin' | 'forgot' | 'reset';
 
 const FEATURE_NAMES: Record<string, string> = {
-  '/analytics': 'วิเคราะห์อาชีพ',
-  '/main': 'วิเคราะห์พอร์ตโฟลิโอ',
-  '/resume': 'สร้างเรซูเม่พร้อม QR Code',
-  '/gallery': 'คลังผลงาน',
-  '/profile': 'โปรไฟล์ของฉัน',
+  '/profile': 'ข้อมูล & ทักษะ',
+  '/internships': 'หาที่ฝึกงาน',
+  '/applications': 'ใบสมัคร & เอกสารฝึกงาน',
+  '/resume': 'สร้างเรซูเม่ A4',
 };
 
 const INPUT_CLS =
-  'w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-11 text-sm font-medium text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-600/10';
+  'w-full rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] py-2.5 pl-10 pr-11 text-sm font-medium text-[var(--ink)] outline-none transition-all placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-soft)]';
 
 export default function LoginPage() {
   return (
@@ -108,12 +108,13 @@ function LoginForm() {
 
       if (role === 'admin') router.push('/admin');
       else if (role === 'advisor') router.push('/advisor');
-      else router.push(redirectPath || '/');
+      else if (!isStudentProfileComplete(profile)) router.push('/profile?setup=1');
+      else router.push(redirectPath && redirectPath !== '/' ? redirectPath : '/internships');
     } catch {
       localStorage.setItem('userRole', 'student');
       localStorage.setItem('userEmail', cleanEmail);
       localStorage.removeItem('userProfile');
-      router.push(redirectPath || '/');
+      router.push('/profile?setup=1');
     }
   };
 
@@ -189,57 +190,54 @@ function LoginForm() {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-mesh p-4 sm:p-6">
-      <div className="grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xl shadow-rose-950/10 lg:grid-cols-12">
-        {/* Left showcase panel */}
-        <div className="relative flex flex-col justify-between gap-6 overflow-hidden bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-900 p-8 text-left text-white lg:col-span-5">
-          <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-blue-400/20 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-indigo-400/20 blur-3xl" />
-
-          <div className="relative">
-            <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-blue-100">
-              AI Career &amp; Portfolio
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[var(--bg-canvas)] p-4 sm:p-6">
+      <div className="grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-md)] lg:grid-cols-12">
+        {/* Left showcase panel — Crisp Obsidian Slate (zero AI copy, zero neon glow) */}
+        <div className="flex flex-col justify-between gap-6 bg-[#132640] p-8 text-left text-white lg:col-span-5">
+          <div>
+            <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-slate-200">
+              LRU Intern • คณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย
             </div>
-            <h1 className="mt-4 text-2xl font-black leading-snug tracking-tight text-balance">
-              เปลี่ยนผลงานจริง ให้เป็นโอกาสทางอาชีพ
+            <h1 className="mt-4 text-2xl font-bold leading-snug tracking-tight text-white">
+              ระบบจัดหาสถานที่ฝึกงานและสร้างเรซูเม่ A4
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-blue-100/85">
-              ระบบวิเคราะห์ศักยภาพ 6 มิติด้วย AI พร้อมสร้างเรซูเม่ QR Code และจับคู่ตำแหน่งงานที่ตรงกับทักษะของคุณ
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
+              เชื่อมฐานข้อมูลฝึกงานจริงของคณะฯ คู่กับประกาศเปิดรับใหม่ พร้อมระบบยื่นใบสมัคร ออกหนังสือราชการ และเรซูเม่มาตรฐาน A4
             </p>
           </div>
 
-          <div className="relative space-y-3.5">
+          <div className="space-y-4">
             {[
-              ['1', 'เข้าสู่ระบบหรือสมัครสมาชิกฟรี', 'เปิดใช้งานพื้นที่เก็บพอร์ตและข้อมูลส่วนตัว'],
-              ['2', 'อัปโหลดผลงานหรือลิงก์โปรเจกต์', 'ให้ AI ประเมินทักษะ 6 มิติจากหลักฐานจริง'],
-              ['3', 'รับเรซูเม่ QR Code และจับคู่งาน', 'แชร์แฟ้มสะสมผลงานและดูตำแหน่งงานที่เหมาะสม'],
+              ['1', 'เข้าสู่ระบบด้วยบัญชีนักศึกษาหรืออาจารย์', 'ซิงก์ข้อมูลโปรไฟล์ สถานะการสมัคร และเรซูเม่ A4 ข้ามอุปกรณ์'],
+              ['2', 'กรอกสาขาและทักษะเพื่อจับคู่ 2 ชั้น', 'เปรียบเทียบกับฐานข้อมูลฝึกงานจริงของคณะฯ และประกาศเปิดรับใหม่'],
+              ['3', 'ยื่นใบสมัคร ติดตามสถานะ และพิมพ์เรซูเม่ A4', 'ติดตามสถานะครบทุกขั้น ดาวน์โหลดหนังสือขอฝึก–ส่งตัว และพิมพ์เรซูเม่ A4 พื้นขาว'],
             ].map(([num, title, desc]) => (
               <div key={num} className="flex items-start gap-3">
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-xs font-extrabold text-white">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#1E3A5F] text-xs font-extrabold text-white">
                   {num}
                 </div>
                 <div>
                   <p className="text-sm font-bold text-white">{title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-blue-100/80">{desc}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{desc}</p>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="relative rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-xs text-blue-100 backdrop-blur-sm">
-            รองรับทุกสายอาชีพ • ปลอดภัยตามมาตรฐาน PDPA
+          <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs leading-relaxed text-slate-300">
+            ปลอดภัยด้วยระบบยืนยันตัวตนและสิทธิ์การเข้าถึงแยก 3 บทบาท (นักศึกษา / อาจารย์ / แอดมิน)
           </div>
         </div>
 
         {/* Right auth card */}
-        <div className="flex flex-col justify-center bg-white p-7 sm:p-9 lg:col-span-7 lg:p-12">
+        <div className="flex flex-col justify-center bg-[var(--bg-surface)] p-7 sm:p-9 lg:col-span-7 lg:p-12">
           <div className="mb-6">
-            <h2 className="text-2xl font-black tracking-tight text-slate-900">
+            <h2 className="text-2xl font-bold tracking-tight text-[var(--ink)]">
               {mode === 'signin' ? 'ยินดีต้อนรับกลับ' : mode === 'forgot' ? 'ลืมรหัสผ่าน?' : 'ตั้งรหัสผ่านใหม่'}
             </h2>
-            <p className="mt-1.5 text-sm text-slate-500">
+            <p className="mt-1.5 text-sm text-[var(--ink-2)]">
               {mode === 'signin'
-                ? 'เข้าสู่ระบบเพื่อดำเนินการต่อกับพอร์ตโฟลิโออาชีพของคุณ'
+                ? 'เข้าสู่ระบบเพื่อบันทึกโปรไฟล์ สถานะการหาที่ฝึกงาน และเรซูเม่ A4 ของคุณ'
                 : mode === 'forgot'
                   ? 'กรอกอีเมลที่ใช้สมัคร ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้ทางอีเมล'
                   : 'กำหนดรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 8 ตัวอักษร)'}
@@ -247,22 +245,22 @@ function LoginForm() {
           </div>
 
           {mode === 'signin' && redirectPath && redirectPath !== '/' && (
-            <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <div className="badge-amber mb-5 flex items-start gap-3 rounded-2xl p-4">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="text-sm font-bold text-amber-800">กรุณาเข้าสู่ระบบก่อนใช้งานฟีเจอร์นี้</p>
-                <p className="text-xs text-amber-700">ฟีเจอร์: {featureName}</p>
+                <p className="text-sm font-bold">กรุณาเข้าสู่ระบบก่อนใช้งานฟีเจอร์นี้</p>
+                <p className="text-xs opacity-90">ฟีเจอร์: {featureName}</p>
               </div>
             </div>
           )}
 
           {infoMessage && (
-            <p className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold leading-relaxed text-emerald-800">
+            <p className="badge-verified mb-5 rounded-2xl px-4 py-3 text-xs font-bold leading-relaxed">
               {infoMessage}
             </p>
           )}
           {authError && (
-            <p className="mb-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+            <p className="badge-danger mb-5 rounded-2xl px-4 py-3 text-xs font-bold">
               ⚠ {authError}
             </p>
           )}
@@ -271,22 +269,22 @@ function LoginForm() {
             <>
               <form className="space-y-4" onSubmit={handleLogin}>
                 <div>
-                  <label htmlFor="email" className="mb-1.5 block text-xs font-extrabold text-slate-700">อีเมลของคุณ</label>
+                  <label htmlFor="email" className="mb-1.5 block text-xs font-bold text-[var(--ink-2)]">อีเมลของคุณ</label>
                   <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={INPUT_CLS} required />
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-3)]" />
+                    <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@lru.ac.th" className={INPUT_CLS} required />
                   </div>
                 </div>
 
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
-                    <label htmlFor="password" className="text-xs font-extrabold text-slate-700">รหัสผ่าน</label>
-                    <button type="button" onClick={() => switchMode('forgot')} className="text-xs font-extrabold text-blue-600 hover:underline">
+                    <label htmlFor="password" className="text-xs font-bold text-[var(--ink-2)]">รหัสผ่าน</label>
+                    <button type="button" onClick={() => switchMode('forgot')} className="text-xs font-bold text-[var(--accent)] hover:underline">
                       ลืมรหัสผ่าน?
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-3)]" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       id="password"
@@ -296,18 +294,18 @@ function LoginForm() {
                       className={INPUT_CLS}
                       required
                     />
-                    <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label="สลับแสดงรหัสผ่าน" className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-slate-700">
+                    <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label="สลับแสดงรหัสผ่าน" className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--ink-3)] hover:text-[var(--ink)]">
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
                 </div>
 
-                <button type="submit" disabled={busy} className="w-full rounded-full bg-[#141418] py-3.5 text-sm font-extrabold text-white shadow-md transition-all hover:bg-[#27272F] active:scale-[0.99] disabled:opacity-60">
+                <button type="submit" disabled={busy} className="btn-brand !h-11 w-full !text-sm">
                   {busy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
                 </button>
               </form>
 
-              <button type="button" onClick={handleGoogleReal} className="mt-3 flex w-full items-center justify-center gap-3 rounded-full border border-slate-200 bg-white py-3.5 text-sm font-bold text-slate-700 shadow-xs transition-all hover:bg-slate-50">
+              <button type="button" onClick={handleGoogleReal} className="btn-outline mt-3 !h-11 w-full gap-3 !text-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%234285F4' d='M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z'/%3E%3Cpath fill='%2334A853' d='M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z'/%3E%3Cpath fill='%23FBBC05' d='M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z'/%3E%3Cpath fill='%23EA4335' d='M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z'/%3E%3C/svg%3E"
@@ -319,9 +317,9 @@ function LoginForm() {
                 เข้าสู่ระบบด้วย Google
               </button>
 
-              <p className="mt-6 text-center text-sm text-slate-500">
-                ยังไม่มีบัญชีผู้ใช้นะ?{' '}
-                <a href="/setup" className="font-extrabold text-blue-600 hover:underline">สมัครสมาชิกฟรี →</a>
+              <p className="mt-6 text-center text-sm text-[var(--ink-2)]">
+                ยังไม่มีบัญชีผู้ใช้?{' '}
+                <Link href="/setup" className="font-bold text-[var(--accent)] hover:underline">สมัครสมาชิกฟรี →</Link>
               </p>
             </>
           )}
@@ -329,16 +327,16 @@ function LoginForm() {
           {mode === 'forgot' && (
             <form className="space-y-4" onSubmit={handleForgotSubmit}>
               <div>
-                <label htmlFor="reset-email" className="mb-1.5 block text-xs font-extrabold text-slate-700">อีเมลที่ใช้สมัครสมาชิก</label>
+                <label htmlFor="reset-email" className="mb-1.5 block text-xs font-bold text-[var(--ink-2)]">อีเมลที่ใช้สมัครสมาชิก</label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input type="email" id="reset-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={INPUT_CLS} required />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-3)]" />
+                  <input type="email" id="reset-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@lru.ac.th" className={INPUT_CLS} required />
                 </div>
               </div>
-              <button type="submit" disabled={busy} className="w-full rounded-full bg-[#141418] py-3.5 text-sm font-extrabold text-white shadow-md transition-all hover:bg-[#27272F] disabled:opacity-60">
+              <button type="submit" disabled={busy} className="btn-brand !h-11 w-full !text-sm">
                 {busy ? 'กำลังส่งลิงก์กู้คืนรหัสผ่าน...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล'}
               </button>
-              <button type="button" onClick={() => switchMode('signin')} className="w-full rounded-full border border-slate-200 bg-white py-3 text-xs font-extrabold text-slate-600 hover:bg-slate-50">
+              <button type="button" onClick={() => switchMode('signin')} className="btn-outline w-full !text-xs">
                 ← กลับไปหน้าเข้าสู่ระบบ
               </button>
             </form>
@@ -347,26 +345,26 @@ function LoginForm() {
           {mode === 'reset' && (
             <form className="space-y-4" onSubmit={handleResetSubmit}>
               <div>
-                <label htmlFor="new-password" className="mb-1.5 block text-xs font-extrabold text-slate-700">รหัสผ่านใหม่</label>
+                <label htmlFor="new-password" className="mb-1.5 block text-xs font-bold text-[var(--ink-2)]">รหัสผ่านใหม่</label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-3)]" />
                   <input type={showPassword ? 'text' : 'password'} id="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="อย่างน้อย 8 ตัวอักษร" minLength={8} className={INPUT_CLS} required />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-slate-700">
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label="สลับแสดงรหัสผ่าน" className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--ink-3)] hover:text-[var(--ink)]">
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
               <div>
-                <label htmlFor="confirm-new-password" className="mb-1.5 block text-xs font-extrabold text-slate-700">ยืนยันรหัสผ่านใหม่</label>
+                <label htmlFor="confirm-new-password" className="mb-1.5 block text-xs font-bold text-[var(--ink-2)]">ยืนยันรหัสผ่านใหม่</label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-3)]" />
                   <input type={showPassword ? 'text' : 'password'} id="confirm-new-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="กรอกรหัสผ่านใหม่อีกครั้ง" minLength={8} className={INPUT_CLS} required />
                 </div>
               </div>
-              <button type="submit" disabled={busy} className="w-full rounded-full bg-[#141418] py-3.5 text-sm font-extrabold text-white shadow-md transition-all hover:bg-[#27272F] disabled:opacity-60">
+              <button type="submit" disabled={busy} className="btn-brand !h-11 w-full !text-sm">
                 {busy ? 'กำลังบันทึกรหัสผ่านใหม่...' : 'บันทึกรหัสผ่านใหม่'}
               </button>
-              <button type="button" onClick={() => switchMode('signin')} className="w-full rounded-full border border-slate-200 bg-white py-3 text-xs font-extrabold text-slate-600 hover:bg-slate-50">
+              <button type="button" onClick={() => switchMode('signin')} className="btn-outline w-full !text-xs">
                 ← กลับไปหน้าเข้าสู่ระบบ
               </button>
             </form>

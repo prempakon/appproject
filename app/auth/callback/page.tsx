@@ -4,8 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../../lib/supabaseClient';
 import { getSessionUser, isEnvAdminEmail } from '../../../lib/auth';
-import { getMyProfile } from '../../../lib/profiles';
-import { resolveRole } from '../../../lib/database.types';
+import { getMyProfile, isStudentProfileComplete } from '../../../lib/profiles';
 
 export default function AuthCallbackPage() {
   return (
@@ -55,8 +54,7 @@ function CallbackRunner() {
         }
         const cleanEmail = (user.email ?? '').toLowerCase();
         if (!cleanEmail) throw new Error('ไม่พบอีเมลจาก Google');
-        const role = resolveRole(cleanEmail);
-        if (role === 'admin' || (await isEnvAdminEmail(cleanEmail))) {
+        if (await isEnvAdminEmail(cleanEmail)) {
           router.push('/admin');
           return;
         }
@@ -67,8 +65,7 @@ function CallbackRunner() {
           const profile = await getMyProfile(user.id);
           if (profile?.role === 'admin') dbRole = 'admin';
           else if (profile?.role === 'advisor') dbRole = 'advisor';
-          const major = (profile as { major?: string } | null)?.major;
-          if (profile && (dbRole !== 'student' || (major && major !== '-'))) {
+          if (profile && (dbRole !== 'student' || isStudentProfileComplete(profile))) {
             toSetup = false;
           }
         } catch {
@@ -88,7 +85,7 @@ function CallbackRunner() {
           // แค่ cache ฝั่งเครื่องไว้โชว์ชื่อ (ยังไม่สร้างแถว DB)
           localStorage.setItem('userRole', 'student');
           localStorage.setItem('userEmail', cleanEmail);
-          router.push('/');
+          router.push('/internships');
         }
       } catch (err) {
         if (!cancelled) {

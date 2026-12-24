@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
-import PostLoginDashboard from '../components/PostLoginDashboard';
+import { IntroLanding } from '@/components/IntroLanding';
 
 export const metadata: Metadata = {
-  title: 'LRU Portfolio — แพลตฟอร์มวิเคราะห์ทักษะและจับคู่อาชีพสำหรับทุกคน',
+  title: 'LRU Intern — ระบบจัดหาสถานที่ฝึกงานและสร้างเรซูเม่ คณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย',
   description:
-    'วิเคราะห์ทักษะ 6 มิติด้วย AI จับคู่งานจริงที่เหมาะสม และสร้างเรซูเม่พร้อม QR Code สาธารณะสำหรับคนหางานและผู้พัฒนาสายอาชีพทุกคน',
+    'แนะนำการใช้งานระบบจัดหาสถานที่ฝึกงาน 2 ชั้น จากฐานข้อมูลฝึกงานจริงของคณะฯ และประกาศเปิดรับใหม่ พร้อมระบบยื่นใบสมัครและสร้างเรซูเม่ A4',
 };
 
 export default function HomePage() {
-  return <PostLoginDashboard />;
+  return <IntroLanding />;
 }

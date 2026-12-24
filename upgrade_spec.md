@@ -1,67 +1,85 @@
-# Upgrade Feature: Core Platform Features (Job Matching, Resume, & Analytics)
+# Upgrade Specification — LRU Intern v2 (13 Majors + Document Workflow + Local NLP)
 
-## 1. Context & Objective
-- **เป้าหมาย:** พัฒนาแพลตฟอร์มเชื่อมโยงคนหางาน/นักศึกษากับบริษัท[cite: 15, 17], ระบบสร้างเรซูเม่[cite: 16], และระบบวิเคราะห์ข้อมูลเพื่อแนะนำอาชีพ[cite: 17, 21] โดย **ไม่รวมระบบการชำระเงินหรือการซื้อขายใดๆ**
+**Target Version:** v2.0  
+**Status:** DRAFT — Blocked on 5 faculty source documents before full implementation (see Section 6).
 
-## 2. Core Modules to Implement (ฟีเจอร์หลักที่จะสร้าง)
+---
 
-### Module A: Landing & Welcome Page (หน้าแรกของระบบ)
-- [ ] แสดงหน้าแนะนำแพลตฟอร์ม (อธิบายระบบจับคู่งาน, เรซูเม่, และการวิเคราะห์อาชีพ) ก่อนเข้าสู่ระบบ
-- [ ] ปุ่ม Call-to-Action ไปยังหน้า Login / Register
+## 1. Objectives
+1. Expand the platform from 5 sample majors to all **13 curricula/majors** of the Faculty of Science and Technology, Loei Rajabhat University.
+2. Enforce the advisor's **immutable internship track rule** (once confirmed by a student, `ฝึกประสบการณ์วิชาชีพ` vs `สหกิจศึกษา` cannot be changed by the student; admin-only unlock).
+3. Implement the real **Student ↔ Department/Advisor ↔ Faculty Officer Document Workflow** (application form + certified attachments → request letter download → referral letter download → during/post-internship & supervision records).
+4. Integrate a **Zero-Lag Local NLP AI Engine (TF-IDF + Cosine Similarity)** that satisfies academic & practical AI goals with `< 10ms` execution, `$0` API cost, and zero Cloud LLM bottlenecks.
 
-### Module B: Resume & QR Code Generator (สร้างเรซูเม่และแชร์)
-- [ ] ฟอร์มกรอกข้อมูลส่วนตัว ประสบการณ์ทำงาน ทักษะ และการศึกษา
-- [ ] ระบบสร้างเรซูเม่สำเร็จรูป และสร้าง QR Code สำหรับให้ผู้ประกอบการสแกนดูโปรไฟล์ได้ทันที[cite: 16]
+---
 
-### Module C: Job Matching & Company Directory (ระบบจับคู่งานและบริษัท)
-- [ ] หน้าแสดงประกาศรับสมัครงาน (ดึงข้อมูลจากบริษัทในเครือข่ายหลักสูตร หรือบริษัทที่ระบบรวบรวมไว้)[cite: 17, 23, 24]
-- [ ] ระบบแนะนำงานหรือบริษัทที่เหมาะสมกับโปรไฟล์ของผู้ใช้งาน (เช่น ตามทักษะหรือภูมิลำเนา)[cite: 17, 24]
-- [ ] ช่องทางให้ Admin สามารถจัดการ เพิ่ม/ลบ ข้อมูลบริษัทในเครือได้[cite: 23]
+## 2. Core Domain Upgrades
 
-### Module D: Career & Student Analytics (ระบบวิเคราะห์อาชีพและข้อมูลผู้ใช้)
-- [ ] หน้าแดชบอร์ดวิเคราะห์ข้อมูล (เช่น เกรดเฉลี่ย, ทักษะ, หรือผลอบรม)[cite: 17, 21]
-- [ ] ระบบประเมินและแสดงผลอาชีพหรือสาขาที่เหมาะสมกับผู้ใช้ (แสดงผลในรูปแบบกราฟ เช่น Radar Chart ตามที่ระบุในบันทึกประชุม)[cite: 17, 21]
+### 2.1 13 Majors & Real Organization Schema
+- Replace the 5-major list in `lib/internshipMatching.ts` with the official **13 SciTech majors**.
+- Expand `internship_organizations` (Tier 1) to match the real faculty summary structure (`2/2569` format):
+  - `name`, `department` (แผนก/กลุ่มงาน), `address` (full address + postal code), `province` (add `เชียงใหม่`, `หนองบัวลำภู`, `สกลนคร`, etc.), `position_title` (ตำแหน่งงาน), `work_mode` (`Onsite` | `Hybrid` | `Online`), `contact_name`, `contact_position`, `contact_phone`, `contact_email`, `majors[]`, `skills[]`, `senior_count`, `latest_year`.
+- **PDPA rule:** Public/student explorer views show only organization, department, position, province, mode, skills, and `senior_count` — NEVER student names or private personal phone numbers. Contact/recipient fields are restricted to staff and formal letter generation.
+- Add **position / department (`ตำแหน่ง/แผนกที่ฝึก`)** filter alongside major, skill, province, and work mode.
 
-## 3. Constraints & Rules (ข้อจำกัดสำคัญ)
-- **ตัดระบบชำระเงินออกทั้งหมด:** ห้ามมีระบบตัดเงิน หรือค่าบริการรายสัปดาห์ (เช่น 7 วัน 50 บาท) ตามที่ตัดทิ้งไป[cite: 18]
-- **การจัดการไฟล์:** การอัปโหลดรูปภาพหรือเรซูเม่ (PDF) ต้องมีการจำกัดขนาดไฟล์เพื่อป้องกัน Error ตอนนำเสนอ[cite: 22]
-- โค้ดต้องสะอาด เขียนต่อยอดจากโครงสร้างเดิมใน `current_state.md` ได้อย่างราบรื่น
+### 2.2 Locked Internship Track Rule
+- Add `track_locked boolean not null default false` and `track_locked_at timestamptz` to `student_internship_preferences`.
+- Student must explicitly confirm their track (`ฝึกประสบการณ์วิชาชีพ` or `สหกิจศึกษา`) with a clear warning (`เลือกแล้วไม่สามารถเปลี่ยนเองได้`).
+- Once locked, the track selector is `disabled` in `/profile`; only `admin` can unlock/modify it in `/admin`.
 
-## Module F: Universal Registration (สมัครสมาชิกสากลสำหรับผู้หางานทุกคน)
-- [ ] หน้าสมัครสมาชิก (`/setup`) รองรับผู้ใช้ทุกกลุ่ม ไม่จำกัดแค่นักศึกษา
-- [ ] เปลี่ยน placeholder อีเมลจาก `student@lru.ac.th` เป็น `name@example.com`
-- [ ] เพิ่มตัวเลือกสถานะผู้ใช้ (`user_status`): `นักศึกษา / บัณฑิตจบใหม่`, `พนักงานประจำ / คนทำงาน`, `ฟรีแลนซ์ / อาชีพอิสระ`, `ผู้หางาน / บุคคลทั่วไป`
-- [ ] เปลี่ยน `มหาวิทยาลัย / สถานศึกษา` เป็น `สถานศึกษา / องค์กรปัจจุบัน (ไม่บังคับ)` โดยไม่ default เป็น มรล.
-- [ ] เปลี่ยน `สาขาวิชา` เป็น `สาขาวิชา / สายงานที่เชี่ยวชาญ`
-- [ ] แทนที่รูปบุคคลสต็อกด้วย placeholder อัปโหลด avatar กล้อง/ตัวอักษร (จำกัด 5MB สูงสุด)
-- [ ] เพิ่มปุ่ม "สมัครด้วย Google" OAuth ที่ด้านบนของฟอร์ม
-- [ ] เพิ่มการตรวจสอบความแข็งแกร่งรหัสผ่าน (ขั้นต่ำ 8 ตัวอักษร)
-- [ ] ต้องติ๊กช่องยินยอม PDPA ก่อนส่งแบบฟอร์ม
+### 2.3 Formal Document Workflow (Student ↔ Department ↔ Faculty Officer)
+1. **Application Submission & Self-Found Organization (`student_applications` upgrade):**
+   - Student selects an organization from Tier 1/2 OR clicks **`+ เสนอสถานประกอบการใหม่ (หาเอง)`** (entering org name, department, full address + postal code, province, position, work mode, and letter recipient details — tagged `รอตรวจสอบหน่วยงานใหม่` so officer can 1-click add it to Tier 1 PDPA-scrubbed).
+   - Student fills the official faculty application fields (prefilled from `/profile`) and uploads required **certified true copy (`เซ็นสำเนาถูกต้อง`)** attachments (ID card copy, Transcript, A4 Resume PDF) into a private Supabase Storage bucket with strict owner/advisor/admin RLS.
+2. **Department Review & Revision Flow (`needs_revision`):**
+   - Department lead / advisor verifies student applications and either approves to Faculty Officer queue (exportable in `etc.sci.lru@gmail.com` summary format) OR clicks **ส่งกลับแก้ไข** with a reason — student sees an alert and re-uploads ONLY the failed file without re-typing the form.
+3. **Request Letter → Company Acceptance → Referral Letter (Download-First Flow):**
+   - Officer generates/uploads **Request Letter (`หนังสือขอความอนุเคราะห์`)** → **Student downloads it** (with attachments/Resume A4) and sends it to the company *(optional officer flag if faculty mailed it directly)*.
+   - Once accepted, **Student uploads Company Acceptance Proof** (photo/PDF/email screenshot) → Officer verifies and uploads **Referral Letter (`หนังสือส่งตัว`)** → **Student downloads Referral Letter** for reporting day.
+4. **Company Rejection & Multi-Round Re-Apply (`rejected_by_company`):**
+   - If the company declines, student (or officer) marks the round as `rejected_by_company` with a brief reason.
+   - Round 1 is archived into history (never deleted), unlocking **ยื่นคำขอรอบที่ 2** while keeping **internship track locked** and **reusing already-approved profile/documents** (student only selects the new organization and gets a new Round 2 Request Letter). `/advisor` tags the student clearly (`ยื่นรอบที่ 2`).
+5. **Mentor Contact Info, During/Post-Internship & Supervision (`นิเทศก์`):**
+   - During onboarding / during-internship log, student records **Mentor / Site Supervisor Contact Info** (`mentor_name`, `mentor_position`, `mentor_phone`, `mentor_email`, optional `mentor_line`) — distinct from HR/letter recipient and **strictly private via RLS** (visible only to student owner, advisor/supervisor, and admin; never public).
+   - Student submits during-internship logs, post-internship documents, and tagged review; advisor schedules supervision using mentor contact info.
 
-### Module N: Unified 3-Tier AI Analysis Layout (`/main` & `ResultModal`)
-- [ ] **บังคับใช้เลย์เอาต์วิเคราะห์ผล 3 ระดับ (3-Tier Unified AI Analysis Layout) เหมือนกันทุกจุด:** ทั้งส่วนผลวิเคราะห์บนหน้า `/main` และ Popup Modal `"ผลการวิเคราะห์ทักษะด้วยระบบ AI"` (`app/components/ResultModal.tsx`) ต้องแสดงโครงเดียวกัน 3 ชั้น เรียงจากบนลงล่าง:
-  - **Tier 1 — Career Match Banner (`สรุปสายงานที่สอดคล้อง`):** การ์ดสีน้ำเงินพร้อมไอคอนกระเป๋าเอกสาร สายอาชีพที่แนะนำ (ภาษาไทย) เมทาดาทา (`วิเคราะห์เมื่อ...`, จำนวน/ชื่อไฟล์ที่วิเคราะห์) และปุ่ม Action (`ดูผลฉบับเต็ม` บนหน้า `/main`; `ดาวน์โหลด PDF` ภายใน Modal)
-  - **Tier 2 — 2-Column RadarChart + 6-Axis Grid (`grid-cols-1 lg:grid-cols-12 gap-6`):** ซ้าย `lg:col-span-5` คือ RadarChart 6 แกน (`ทักษะเทคนิค`, `ทักษะทั่วไป`, `การบริหารจัดการ`, `ความแม่นยำของข้อมูล`, `การสื่อสาร`, `ความคิดสร้างสรรค์`) ที่แกนภาษาไทยต้องไม่ถูกขอบ SVG ตัด; ขวา `lg:col-span-7` คือกริด 2x3 ของการ์ดทักษะ 6 ใบ พร้อม badge `X/100`, progress bar สี และคำอธิบายเชิงคุณภาพแต่ละมิติ
-  - **Tier 3 — Detected Skills Tag Cloud (`ทักษะที่ตรวจพบจากเอกสาร`):** หัวข้อพร้อม badge `X ทักษะ` และป้าย Tag สีน้ำเงิน (`bg-blue-50 text-blue-600`) เรียงอยู่ด้านล่าง RadarChart + การ์ด 6 ใบพอดี
-- [x] **ลบเลย์เอาต์ Legacy 3-Bar ทิ้งทั้งหมด:** ห้ามคงแถบ Progress Bar แนวนอน 3 แท่ง (`ทักษะเฉพาะทาง`, `ทักษะทั่วไป`, `การบริหารจัดการ`) ใน `app/main/page.tsx` และ `ResultModal.tsx` — ให้ใช้ component กลางชุดเดียวกัน (`components/AnalysisResultView.tsx`) render ทั้งสองจุดเพื่อกัน Layout ลอกเลียนแบบคลาดเคลื่อน
-- [x] **Single shared entry point:** `components/AnalysisResultView.tsx` export `AnalysisResultView` (Tier 1+2+3) พร้อม named subcomponents (`CareerMatchBanner`, `AnalysisRadarGrid`, `DetectedSkillsCloud`) และ `normalizeScoreDimensions()` สำหรับแปลงแถวประวัติรุ่นเก่า (partial/null `radar_scores`) ให้เป็นคะแนน 0–100 ครบทั้ง 6 แกนโดยไม่แสดง `0%`/`undefined`
+### 2.4 Admin Hub v2 (`/admin` — Expanded 4-Tab Operations)
+1. **Tab 1 — Organizations (13 Majors) & Postings:** CSV import, **Create / Edit / Delete** Tier 1 organizations with full real-faculty fields (`department`, full `address`, `position_title`, private `contact_*` recipient details), 1-click approve self-found organizations, plus Tier 2 manual posting & API sync.
+2. **Tab 2 — Applications Queue & Official Letters:** 2-stage approval queue (Department Lead → Faculty Officer), inspect certified attachments, **return for revision (`ตีกลับแก้ไข`)**, inspect company acceptance proof, generate/upload multi-round **Request Letter** and **Referral Letter** for student download, and export branch summary table (`etc.sci.lru@gmail.com` format).
+3. **Tab 3 — Users, Advisors & Track Unlock:** Manage user roles (`student`/`advisor`/`admin`), assign advisors, **Admin-only Unlock Track** override for student track mistakes, and export CSV.
+4. **Tab 4 — Reviews & Preparation Calendar:** Approve/hide/restore post-internship reviews into Tier 1, and manage the annual 13-activity (44-hour) preparation calendar without code edits.
 
-### Module O: Google Jobs Engine, RadarChart UI Fix & Analytics Deduplication (2026-11-25)
-- [x] **DB migrations:** `supabase/migrations/20261125_job_search_cache.sql` (ตาราง `job_search_cache`: `query_key` unique, `jobs_payload` jsonb, `source`, `updated_at`, RLS enabled + SELECT/INSERT/UPDATE policies สำหรับ `authenticated`) และ `supabase/migrations/20261125_analysis_job_fields.sql` (เพิ่มคอลัมน์ `recommended_role`, `job_keywords` ใน `analysis_results` — ต้องรัน manual ใน Supabase SQL Editor)
-- [x] **AI keyword expansion:** prompt + JSON schema ของ `/api/analyze` คืน `recommended_role` (ชื่ออาชีพภาษาไทย) + `job_keywords` (3–5 คำพ้องภาษาอังกฤษ/ไทย + stack terms) พร้อม Thai→English fallback dictionary สำหรับ record รุ่นเก่า
-- [x] **Duplicate-run guard:** flag `forceReanalyze` + ตรวจ `analysis_results` ด้วย sorted `fileIds`/`portfolio_id` — ถ้าซ้ำและไม่ force จะคืน record เดิมพร้อม `cachedAnalysis: true` โดยไม่เรียก Gemini และไม่ insert แถวซ้ำ
-- [x] **Google Jobs engine (`/api/jobs`):** branch ใหม่เมื่อมี `role`/`keywords`/`level` — cache 24 ชั่วโมงใน `job_search_cache` (`query_key = primaryEnglishRole:level` ผ่าน `lib/jobSearch.ts`), live fetch ผ่าน JSearch RapidAPI (`RAPIDAPI_KEY`) + dedupe + normalize fields + upsert cache; **ไม่มี HTTP 500** — ทุกกรณีคืน `fallbackLinks` (Google Jobs, LinkedIn, JobsDB TH, JobThai, Blognone) พร้อม stale cache เมื่อ API ล่มหรือไม่มี key
-- [x] **`/main` wiring:** ผู้ใช้ยังไม่วิเคราะห์ → Empty State + Quick Explore chips (Frontend/Backend/Data Analyst/UX-UI — ไม่ auto-call API); ผู้ใช้มีผลวิเคราะห์ → `AnalysisResultView` render ทันที (ไม่ block) + ปุ่ม `วิเคราะห์ใหม่ (บังคับ)`; `components/JobRecommendationsSection.tsx` โหลด async พร้อม filter pills (`ทั้งหมด`/`ฝึกงาน (Internship)`/`เด็กจบใหม่ (Junior)`/`Remote`), keyword chips, cache badge, refresh, skeleton loaders, job cards และแถบค้นหา 5 แพลตฟอร์ม
-- [x] **RadarChart UI fix:** `viewBox="0 0 460 340"` (cx=230, cy=170, maxRadius=115), ป้าย 6 ภาษาไทยที่ radius 132 (`fontSize=13`, `fontWeight=600`, textAnchor `middle`/`start`/`end`) ไม่ถูกขอบ SVG ตัด; wrapper `max-w-[400px] mx-auto`; ลบปุ่ม `ดาวน์โหลด PDF` ซ้ำใน banner (เหลือเฉพาะปุ่ม footer ของ modal)
-- [x] **Analytics dedup:** `/analytics` เพิ่ม toggle `คะแนนล่าสุด (Latest)` / `คะแนนสูงสุดรายด้าน (Peak per Axis)` บน radar + stat cards; `buildSkillFrequency` ใน `lib/careerAnalytics.ts` นับ unique-skill แบบ case-insensitive ข้ามทุก history พร้อม badge `พบใน N เอกสาร`
+### 2.5 Two-Layer Notification System
+- **Layer 1 — In-App Bell Notification (Core, $0):** `notifications` table (`id`, `user_id`, `title`, `message`, `link`, `is_read`, `created_at` with owner-only RLS) + unread-count bell icon on Navbar for all 3 roles covering 7 events: (1) Application submitted/re-submitted → Advisor/Admin, (2) Returned for revision → Student, (3) Department approved → Admin/Student, (4) Request/Referral Letter ready → Student, (5) Company acceptance uploaded → Admin/Advisor, (6) Company rejected (Round 2 unlocked) → Advisor/Admin, (7) Mentor info/post-internship/review submitted → Advisor/Admin.
+- **Layer 2 — Email Notification (4 Critical Events):** Triggered via Resend (free tier 3,000/mo) or SMTP using existing signup emails (preferred over discontinued LINE Notify & complex LINE OA) for: (1) Revision required, (2) Request Letter ready to download, (3) Referral Letter ready to download, (4) Supervision / post-internship deadline reminder.
 
-### Module P: Part 1 UX Upgrade � Auth-Aware Home, Inline Analysis, Career Avatar & 5th Category (2026-11-29)
-- [x] **�� root cause `column analysis_results.radar_scores does not exist`:** �ء�ش�����ҹ `analysis_results` (`app/main/page.tsx`, `app/analytics/page.tsx` ��ҹ `lib/profiles.ts`, `app/api/analyze/route.ts`, `app/jobs/page.tsx`, `app/api/jobs/route.ts`) �� `.select('*')` ��ҹ�� �����кت��ͤ�����������ͧ; `lib/analysisRows.ts` �� `radarScoresFromRow()` ��Ǩ `radar_scores`  `scores`  `result_data`/`analysis_data`/`result`/`analysis` ����ӴѺ; `lib/storage.ts` insert Ẻ degrade (enriched  enriched ����� radar  core) �����ͧ�Ѻ DB �ء environment
-- [x] **Navbar order:** `˹���á` (`/`)  `�����������` (`/main`)  `�Ѻ���ҹ` (`/jobs`)  `�ë����` (`/resume`)  `���������Ҫվ` (`/analytics`) ���� desktop ��� mobile drawer
-- [x] **Auth-aware landing (`/`):** ���������͡�Թ��繻��� workspace (`/main`, `/jobs`, `/resume`) ᷹ CTA ��Ѥ�/�������к�, ��͹ "������������鹷ҧ�Ҫվ�ͧ�س�����ѧ?" ����ԧ�� login/register � footer; ����������ѧ��� CTA ���; �� loading skeleton �����ҧ��Ǩ session
-- [x] **Latest analysis on home:** ���� section `�š����������ѡ������ش` ��ҹ��ҧ˹���á (��͹ footer) ����Ѻ���������͡�Թ �֧��ҹ `listMyAnalyses()` ����� `.select('*')` + join `portfolios(title)` ��� render ���� `AnalysisResultView`; �� loading skeleton, error state ��� empty state
-- [x] **Inline analysis on `/main`:** `�š����������ѡ������ش` ���躹�ش�ͧ������ (��͹ upload) ����ѻവ�ѹ����������͡����ѵ�����������������; ����Ѿ���� trigger `��������ŧҹ����` �Դ/��͹Ẻ����� upload + gallery input ������� Floating Bottom Action Dock, multi-select, move-category modal ���� PDF download
-- [x] **Career avatar:** ᷹�ͤ͹�������͡���� `��ػ��§ҹ����ʹ���ͧ` ���� `CareerAvatar` Ẻ 3D-style SVG 7 �ؤ�� (Developer, Healthcare, Teacher, Accountant, Designer/Artist, Hospitality, Engineer) ���͡�����������Ҫվ��/�ѧ���
-- [x] **5th gallery category:** ���� `�͡��� ���.` ��ͷ��� 4 ��Ǵ���� `lib/portfolio.ts` (���� 4 ��Ǵ����������¹�ŧ) ������� infer �ҡ����� ���./�ͧ�ع�Թ��������; PDF cards �ʴ� badge `PDF` + �ͤ͹ + ������� + �ѹ����ѻ��Ŵ�Ѵਹ���㹤�ѧ��ѡ��� modal ���͡���ҡ���Ǵ�
-- [x] **Preserved:** RadarChart `viewBox 0 0 460 340`, PDF download � `ResultModal`, ����/��÷ӧҹ�ͧ gallery grid �����Ǵ�������������
-- [x] **Verification:** `npx tsc --noEmit` ��ҹ, `npm run build` ��ҹ (Next.js 16.3.6 / Turbopack)
+---
+
+## 3. Zero-Lag Local NLP AI Engine (`lib/nlpMatching.ts`)
+
+- **Algorithm:** TF-IDF (Term Frequency – Inverse Document Frequency) + **Cosine Similarity** implemented in pure TypeScript (`lib/nlpMatching.ts`) with Thai/English tokenization and Skill Synonym canonicalization.
+- **Inputs:** Student skills + project summary (`StudentInternshipProfile`) compared against each organization's position title, department, required skills, and job description.
+- **Integration:** Combined with deterministic Rule-Based criteria (13-major filter, skill overlap, senior placement count, province, work mode) to rank Tier 1 and Tier 2 places.
+- **Properties:**
+  - Runs locally in `< 10ms` per query — zero Cloud LLM calls, zero rate limits, `$0` token cost.
+  - Privacy-safe (PDPA): student data never leaves the application/Supabase boundary.
+  - Transparent output: displays factual match reasons & matched/missing skills (never random `%` scores).
+
+---
+
+## 4. Non-Functional & Architecture Constraints
+- Every new/edited file under `app/`, `components/`, `lib/`, `context/` stays `<= 400` lines.
+- All SQL schema/RLS changes go in `supabase/migrations/YYYYMMDD_<slug>.sql`.
+- `app/` routes call `lib/` helpers (never direct `supabaseClient` imports).
+- White A4 `[data-print-area]` + `@media print` remains strictly white background with dark ink in both Light and Dark themes.
+- `npm run check` and `npx next build --webpack` must exit `0`.
+
+---
+
+## 5. Blocking Inputs Required From Faculty Before Implementation
+1. Official list of all **13 majors/curricula** + historical organization lists for the other **12 majors** (CS 22 orgs already received).
+2. Official **Internship / Cooperative Education Application Form** (exact field list & form code).
+3. Sample **Request Letter (`หนังสือขอความอนุเคราะห์`)** and **Referral Letter (`หนังสือส่งตัว`)**.
+4. Official list of **mandatory certified attachments** (`เซ็นสำเนาถูกต้อง`).
+5. Sample **During-Internship Log**, **Post-Internship Documents**, and **Supervision Form (`นิเทศก์`)**.
+6. Advisor confirmation of final project title and approval boundaries between Department Lead vs Faculty Officer.

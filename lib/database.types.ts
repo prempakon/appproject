@@ -56,12 +56,3 @@ export interface AnalysisResult {
   recommendations: { title: string; detail: string }[];
   analyzed_at: string;
 }
-
-// การตั้งสิทธิ์ admin ยึดจากตาราง profiles.role และ ADMIN_EMAILS ฝั่งเซิร์ฟเวอร์เท่านั้น
-export const ADMIN_EMAILS = ['admin@lru.ac.th', 'superadmin@lru.ac.th'];
-
-export function resolveRole(email: string): UserRole {
-  const clean = email.trim().toLowerCase();
-  if (ADMIN_EMAILS.includes(clean)) return 'admin';
-  return 'student';
-}

@@ -64,7 +64,14 @@ export async function saveAnalysisReal(userId: string, portfolioId: string, inpu
   recommendations?: { title: string; detail: string }[];
   rawInput?: string | null;
   warnings?: string[];
-  skillNotes?: { technical: string | null; soft: string | null; management: string | null };
+  skillNotes?: {
+    technical: string | null;
+    soft: string | null;
+    management: string | null;
+    accuracy?: string | null;
+    communication?: string | null;
+    creativity?: string | null;
+  };
   recommendedRole?: string | null;
 }) {
   // Optional columns (career_en, radar_scores, raw_input, warnings, *_note,
@@ -84,7 +91,9 @@ export async function saveAnalysisReal(userId: string, portfolioId: string, inpu
   const enrichedPayload = {
     ...corePayload,
     career_en: input.careerEn ?? null,
-    radar_scores: input.radarScores ?? {},
+    radar_scores: input.skillNotes
+      ? { ...(input.radarScores ?? {}), skillNotes: input.skillNotes }
+      : input.radarScores ?? {},
     raw_input: input.rawInput ?? null,
     warnings: input.warnings ?? [],
     technical_note: input.skillNotes?.technical ?? null,

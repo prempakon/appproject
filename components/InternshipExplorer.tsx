@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight, Bookmark, Globe, Link2, Search, X } from 'lucide-react';
+import { Bookmark, Globe, Link2, Search, X } from 'lucide-react';
+import { ActiveApplicationModal } from '@/components/ActiveApplicationModal';
 import { InternshipDetailPane } from '@/components/InternshipDetailPane';
 import { InternshipListCard } from '@/components/InternshipListCard';
 import { InternshipQuickBar } from '@/components/InternshipQuickBar';
@@ -31,7 +31,7 @@ import {
   saveStudentInternshipProfile, type StatusMap,
 } from '@/lib/internships';
 import {
-  DOC_STATUS_META, WORKFLOW_CHANGE_EVENT, loadDocumentApplications, type DocumentApplication,
+  WORKFLOW_CHANGE_EVENT, loadDocumentApplications, type DocumentApplication,
 } from '@/lib/internshipWorkflow';
 import { fetchDocumentApplicationsFromDb } from '@/lib/internshipWorkflowDb';
 
@@ -59,8 +59,22 @@ export function InternshipExplorer() {
   const [selectedId, setSelectedId] = useState<string>('t1-cs-01');
   const [trayOpen, setTrayOpen] = useState(false);
   const [profileLinked, setProfileLinked] = useState(false);
+  const [lockModalDismissed, setLockModalDismissed] = useState(false);
+  const [lockModalForcedOpen, setLockModalForcedOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
+
+  const LOCK_MODAL_SESSION_KEY = 'lru_intern_lock_modal_seen_v1';
+
+  const handleCloseLockModal = () => {
+    try {
+      window.sessionStorage.setItem(LOCK_MODAL_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage errors.
+    }
+    setLockModalDismissed(true);
+    setLockModalForcedOpen(false);
+  };
 
   const handleSelectPlace = (id: string) => {
     setSelectedId(id);
@@ -83,6 +97,13 @@ export function InternshipExplorer() {
       setLatestDocApp(pickLatest(loadDocumentApplications(), ''));
       const params = new URLSearchParams(window.location.search);
       setProfileLinked(params.get('mode') === 'match' || hasCompletedOnboarding());
+      try {
+        if (window.sessionStorage.getItem(LOCK_MODAL_SESSION_KEY) === '1') {
+          setLockModalDismissed(true);
+        }
+      } catch {
+        // Ignore storage errors.
+      }
     }, 0);
     const refreshPlaces = () => {
       void loadInternshipPlaces().then((loaded) => {
@@ -128,6 +149,7 @@ export function InternshipExplorer() {
   }, []);
 
   const activeApp = latestDocApp && latestDocApp.status !== 'rejected_by_company' ? latestDocApp : null;
+  const showLockModal = Boolean(activeApp && (lockModalForcedOpen || !lockModalDismissed));
 
   const flashToast = (message: string) => {
     setToast(message);
@@ -241,21 +263,6 @@ export function InternshipExplorer() {
         </div>
       </div>
 
-      {activeApp && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--amber-border)] bg-[var(--amber-bg)] px-4 py-2.5 text-xs">
-          <p className="flex items-center gap-2 font-semibold text-[var(--amber-text)]">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              คุณยื่นใบสมัครไว้แล้ว (ส่งได้ครั้งละ 1 แห่ง): <strong className="font-extrabold">{activeApp.organizationName}</strong> · สถานะ: {DOC_STATUS_META[activeApp.status].label}
-            </span>
-          </p>
-          <Link href="/applications" className="inline-flex shrink-0 items-center gap-1 font-bold text-[var(--amber-text)] hover:underline">
-            ดูใบสมัครของฉัน
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-      )}
-
       {/* Linked Profile Strip (only appears when user activates Match Mode) */}
       {profileLinked && (
         <InternshipQuickBar
@@ -361,12 +368,21 @@ export function InternshipExplorer() {
                 isMatchedMode={profileLinked}
                 status={statuses[activeEntry.place.id]}
                 activeApp={activeApp}
+                onOpenLockInfo={() => setLockModalForcedOpen(true)}
                 onToggleBookmark={(p) => handleToggleBookmark(p)}
                 onAddSkill={handleAddSkill}
               />
             </div>
           )}
         </div>
+      )}
+
+      {activeApp && (
+        <ActiveApplicationModal
+          open={showLockModal}
+          app={activeApp}
+          onClose={handleCloseLockModal}
+        />
       )}
 
       <Toast message={toast} />

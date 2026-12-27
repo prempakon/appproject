@@ -3,8 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
-  ArrowRight,
   Bookmark,
   Briefcase,
   Check,
@@ -23,7 +21,7 @@ import {
   type MatchEvaluation,
   type StudentInternshipProfile,
 } from '@/lib/internshipMatching';
-import { DOC_STATUS_META, type DocumentApplication } from '@/lib/internshipWorkflow';
+import { type DocumentApplication } from '@/lib/internshipWorkflow';
 
 interface InternshipDetailPaneProps {
   place: InternshipPlace;
@@ -32,6 +30,7 @@ interface InternshipDetailPaneProps {
   isMatchedMode: boolean;
   status?: InternshipStatus;
   activeApp?: DocumentApplication | null;
+  onOpenLockInfo?: () => void;
   onToggleBookmark: (place: InternshipPlace) => void;
   onAddSkill: (skill: string) => void;
 }
@@ -51,6 +50,7 @@ export function InternshipDetailPane({
   isMatchedMode,
   status,
   activeApp,
+  onOpenLockInfo,
   onToggleBookmark,
   onAddSkill,
 }: InternshipDetailPaneProps) {
@@ -146,11 +146,11 @@ export function InternshipDetailPane({
         ) : isBlockedByOther ? (
           <button
             type="button"
-            disabled
-            className="btn-outline cursor-not-allowed !opacity-65"
+            onClick={onOpenLockInfo}
+            className="btn-outline !border-[var(--amber-border)] !bg-[var(--amber-bg)]/70 !text-[var(--amber-text)] hover:!bg-[var(--amber-bg)]"
           >
             <Lock className="h-4 w-4" aria-hidden="true" />
-            ยื่นสมัครได้ครั้งละ 1 แห่ง
+            ยื่นสมัครได้ครั้งละ 1 แห่ง (ดูรายละเอียด)
           </button>
         ) : (
           <Link
@@ -181,24 +181,6 @@ export function InternshipDetailPane({
           </>
         )}
       </div>
-
-      {isBlockedByOther && activeApp && (
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--amber-border)] bg-[var(--amber-bg)] px-4 py-3 text-xs text-[var(--amber-text)]">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-bold">ไม่สามารถยื่นสมัครที่อื่นเพิ่มได้ในขณะนี้ (จำกัดครั้งละ 1 แห่ง)</p>
-              <p className="mt-0.5 leading-relaxed opacity-90">
-                คุณได้ยื่นใบสมัครไว้ที่ <strong>&ldquo;{activeApp.organizationName}&rdquo;</strong> (สถานะ: {DOC_STATUS_META[activeApp.status].label}) หากสถานประกอบการปฏิเสธ ระบบจึงจะปลดล็อกให้เลือกยื่นที่ใหม่ในรอบถัดไปได้
-              </p>
-            </div>
-          </div>
-          <Link href="/applications" className="inline-flex shrink-0 items-center gap-1 font-bold hover:underline">
-            ไปยังใบสมัครปัจจุบันของคุณ
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-      )}
 
       {status && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-2.5 text-xs">

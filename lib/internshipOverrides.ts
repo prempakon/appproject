@@ -1,7 +1,7 @@
 // Local/DB override helpers so Admin Tab 1 can Create, Edit, and Promote Tier 1/2 places cleanly.
 import { supabase } from './supabaseClient';
 import { loadPendingReviews } from './internshipAdmin';
-import type { InternshipPlace } from './internshipMatching';
+import type { InternshipPlace, PendingReviewItem } from './internshipMatching';
 
 const PLACE_OVERRIDES_KEY = 'lru_intern_place_overrides_v2';
 const CUSTOM_T1_KEY = 'lru_intern_custom_orgs_v1';
@@ -75,9 +75,21 @@ async function persistPlaceEditToSupabase(updated: InternshipPlace): Promise<voi
   }
 }
 
-export function applyPlaceOverrides(places: InternshipPlace[]): InternshipPlace[] {
+export function applyPlaceOverrides(
+  places: InternshipPlace[],
+  dbApprovedReviews: PendingReviewItem[] = [],
+): InternshipPlace[] {
   const map = loadPlaceOverrides();
-  const approvedReviews = loadPendingReviews().filter((r) => r.status === 'approved');
+  const localApproved = loadPendingReviews().filter((r) => r.status === 'approved');
+  const seenRev = new Set<string>();
+  const approvedReviews: PendingReviewItem[] = [];
+  for (const r of [...dbApprovedReviews, ...localApproved]) {
+    const key = `${r.organizationName.trim().toLowerCase()}::${r.quote.trim()}`;
+    if (r.quote.trim() && !seenRev.has(key)) {
+      seenRev.add(key);
+      approvedReviews.push(r);
+    }
+  }
   const hasOverrides = Object.keys(map).length > 0;
   if (!hasOverrides && approvedReviews.length === 0) return places;
 

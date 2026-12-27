@@ -1,6 +1,10 @@
 import { supabase } from './supabaseClient';
 import { DEFAULT_PENDING_REVIEWS } from './internshipSeeds';
-import type { InternshipStatus, PendingReviewItem } from './internshipMatching';
+import type {
+  InternshipStatus,
+  PendingReviewItem,
+  StudentInternshipProfile,
+} from './internshipMatching';
 
 const REVIEWS_STORAGE_KEY = 'lru_intern_pending_reviews_v1';
 const REVIEWED_APPS_KEY = 'lru_intern_reviewed_apps_v2';
@@ -213,5 +217,84 @@ export async function updateReviewApprovalInDb(reviewId: string, approved: boole
     await supabase.from('placement_reviews').update({ approved }).eq('id', reviewId);
   } catch {
     // Best-effort DB sync.
+  }
+}
+
+export async function fetchStudentPreferencesFromDb(
+  userId: string,
+): Promise<Partial<StudentInternshipProfile> | null> {
+  try {
+    const { data, error } = await supabase
+      .from('student_internship_preferences')
+      .select('major,track,track_locked,skills,preferred_provinces,preferred_modes,project_summary')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Record<string, unknown>;
+    return {
+      major: typeof row.major === 'string' && row.major.trim() ? row.major : undefined,
+      track: typeof row.track === 'string' && row.track.trim() ? row.track : undefined,
+      trackLocked: typeof row.track_locked === 'boolean' ? row.track_locked : undefined,
+      skills: Array.isArray(row.skills) ? row.skills.map(String) : undefined,
+      provinces: Array.isArray(row.preferred_provinces)
+        ? row.preferred_provinces.map(String)
+        : undefined,
+      modes: Array.isArray(row.preferred_modes) ? row.preferred_modes.map(String) : undefined,
+      projectSummary: typeof row.project_summary === 'string' ? row.project_summary : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchApplicationStatusesFromDb(
+  userId: string,
+): Promise<Record<string, InternshipStatus> | null> {
+  try {
+    const { data, error } = await supabase
+      .from('student_applications')
+      .select('target_id,status')
+      .eq('user_id', userId);
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+    const map: Record<string, InternshipStatus> = {};
+    for (const row of data) {
+      const id = String(row.target_id ?? '');
+      const st = row.status as InternshipStatus;
+      if (id && st) map[id] = st;
+    }
+    return map;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchApprovedReviewsFromDb(): Promise<PendingReviewItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('placement_reviews')
+      .select('id,major,academic_year,quote,tags,internship_organizations(name)')
+      .eq('approved', true)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row) => {
+      const orgJoin = row.internship_organizations as { name?: string } | { name?: string }[] | null;
+      const orgName = Array.isArray(orgJoin)
+        ? String(orgJoin[0]?.name ?? '')
+        : String(orgJoin?.name ?? '');
+      const major = String(row.major ?? 'ไม่ระบุสาขา');
+      const year = typeof row.academic_year === 'number' ? row.academic_year : 2569;
+      return {
+        id: String(row.id),
+        organizationName: orgName,
+        major,
+        cohort: `นักศึกษาสาขา${major} (ปี ${year})`,
+        quote: String(row.quote ?? ''),
+        tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+        status: 'approved' as const,
+      };
+    });
+  } catch {
+    return [];
   }
 }

@@ -6,6 +6,7 @@ import { ArrowRight, Download, Printer, Save } from 'lucide-react';
 import ResumePreview from '@/components/ResumePreview';
 import { ResumeStudioPanel, type StudioTab } from '@/components/ResumeStudioPanel';
 import { Toast } from '@/components/Toast';
+import { fetchStudentPreferencesFromDb } from '@/lib/internshipAdmin';
 import { MAJOR_SKILL_CATALOG, type StudentInternshipProfile } from '@/lib/internshipMatching';
 import {
   DEFAULT_STUDENT_PROFILE,
@@ -96,11 +97,34 @@ export default function ResumeStudioPage() {
         if (user && !cancelled) {
           setUserId(user.id);
           setUserEmail((user.email ?? '').toLowerCase());
-          const [dbProfile, saved] = await Promise.all([
+          const [dbProfile, saved, dbPrefs] = await Promise.all([
             getMyProfile(user.id),
             loadMySavedResume(user.id),
+            fetchStudentPreferencesFromDb(user.id),
           ]);
           if (saved && !cancelled) setSlug(saved.slug);
+          if (dbPrefs && !cancelled) {
+            ip.major = dbPrefs.major ?? ip.major;
+            ip.track = dbPrefs.track ?? ip.track;
+            ip.trackLocked = dbPrefs.trackLocked ?? ip.trackLocked;
+            if (dbPrefs.skills && dbPrefs.skills.length > 0) ip.skills = dbPrefs.skills;
+            if (dbPrefs.projectSummary?.trim()) ip.projectSummary = dbPrefs.projectSummary;
+            if (!draft) {
+              nextResume = {
+                ...nextResume,
+                headline: `นักศึกษาสาขาวิชา${ip.major} • คณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย`,
+                skills: ip.skills,
+                education: nextResume.education.map((e, i) =>
+                  i === 0 ? { ...e, degree: `วิทยาศาสตรบัณฑิต สาขาวิชา${ip.major}` } : e,
+                ),
+                projects: nextResume.projects.map((p, i) =>
+                  i === 0 ? { ...p, detail: ip.projectSummary } : p,
+                ),
+              };
+            } else if (nextResume.skills.length === 0 && ip.skills.length > 0) {
+              nextResume = { ...nextResume, skills: ip.skills };
+            }
+          }
           if (dbProfile && !cancelled) {
             if (dbProfile.avatar_url) setAvatarUrl(dbProfile.avatar_url);
             nextResume = {

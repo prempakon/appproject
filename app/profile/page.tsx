@@ -4,8 +4,9 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Check, Lock, Plus } from 'lucide-react';
 import { AccountProfileCard, type ProfileFeedback } from '@/components/AccountProfileCard';
+import { fetchStudentPreferencesFromDb } from '@/lib/internshipAdmin';
 import { isTrackLockedForEmail, pushNotification, setTrackLockForEmail } from '@/lib/internshipWorkflow';
-import { fetchMyTrackLockFromDb, insertNotificationToDb } from '@/lib/internshipWorkflowDb';
+import { insertNotificationToDb } from '@/lib/internshipWorkflowDb';
 import { getCurrentRole, getSessionUser } from '@/lib/auth';
 import type { UserRole } from '@/lib/database.types';
 import { getMyProfile, PLACEHOLDER_PROFILE_NAMES, upsertMyProfile } from '@/lib/profiles';
@@ -87,28 +88,37 @@ function ProfileSkillsContent() {
         if (!active) return;
         setRole(currentRole);
 
-        const db = await getMyProfile(user.id).catch(() => null);
-        if (!db || !active) return;
-        setAvatarUrl(db.avatar_url || null);
-        setStaffMajor(db.major ?? '');
-        setStaffBio(db.bio ?? '');
-
-        const dbLocked = await fetchMyTrackLockFromDb(user.id);
-        if (dbLocked !== null && user.email && active) {
+        const [db, dbPrefs] = await Promise.all([
+          getMyProfile(user.id).catch(() => null),
+          fetchStudentPreferencesFromDb(user.id),
+        ]);
+        if (!active) return;
+        if (db) {
+          setAvatarUrl(db.avatar_url || null);
+          setStaffMajor(db.major ?? '');
+          setStaffBio(db.bio ?? '');
+        }
+        const dbLocked = dbPrefs?.trackLocked ?? null;
+        if (dbLocked !== null && user.email) {
           setTrackLockForEmail(user.email.toLowerCase(), dbLocked);
         }
+        if (dbPrefs) markOnboardingCompleted(true);
 
-        const dbName = db.name?.trim() ?? '';
+        const dbName = db?.name?.trim() ?? '';
         const isPlaceholder = !dbName || PLACEHOLDER_PROFILE_NAMES.has(dbName);
         setProfile((prev) => ({
           ...prev,
           name: isFirstSetup && isPlaceholder && currentRole === 'student' ? '' : dbName || prev.name,
           major:
-            db.major && (SCITECH_MAJORS as readonly string[]).includes(db.major)
-              ? db.major
-              : prev.major,
+            dbPrefs?.major && (SCITECH_MAJORS as readonly string[]).includes(dbPrefs.major)
+              ? dbPrefs.major
+              : db?.major && (SCITECH_MAJORS as readonly string[]).includes(db.major)
+                ? db.major
+                : prev.major,
+          track: dbPrefs?.track ?? prev.track,
           trackLocked: dbLocked !== null ? dbLocked : prev.trackLocked,
-          projectSummary: db.bio?.trim() || prev.projectSummary,
+          skills: dbPrefs?.skills && dbPrefs.skills.length > 0 ? dbPrefs.skills : prev.skills,
+          projectSummary: dbPrefs?.projectSummary?.trim() || db?.bio?.trim() || prev.projectSummary,
         }));
       } catch {
         // Keep editable form state even if preload fails.

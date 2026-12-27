@@ -11,6 +11,10 @@ import { PaginationBar } from '@/components/PaginationBar';
 import { Toast } from '@/components/Toast';
 import { getSessionUser } from '@/lib/auth';
 import {
+  fetchApplicationStatusesFromDb,
+  fetchStudentPreferencesFromDb,
+} from '@/lib/internshipAdmin';
+import {
   INTERNSHIP_PROVINCES,
   SCITECH_MAJORS,
   buildPlacesNlpCorpus,
@@ -23,7 +27,7 @@ import {
 import {
   DEFAULT_STUDENT_PROFILE, DEFAULT_TIER1_ORGS, DEFAULT_TIER2_POSTINGS, DATA_CHANGE_EVENT,
   hasCompletedOnboarding, loadApplicationStatuses, loadInternshipPlaces,
-  loadStudentInternshipProfile, saveApplicationStatus,
+  loadStudentInternshipProfile, markOnboardingCompleted, saveApplicationStatus,
   saveStudentInternshipProfile, type StatusMap,
 } from '@/lib/internships';
 import {
@@ -93,6 +97,24 @@ export function InternshipExplorer() {
       setLatestDocApp(pickLatest(loadDocumentApplications(), email));
       void fetchDocumentApplicationsFromDb().then((dbApps) => {
         if (active && dbApps) setLatestDocApp(pickLatest(dbApps, email));
+      });
+      void fetchStudentPreferencesFromDb(user.id).then((dbPrefs) => {
+        if (!active || !dbPrefs) return;
+        markOnboardingCompleted(true);
+        setProfile((prev) => ({
+          ...prev,
+          major: dbPrefs.major ?? prev.major,
+          track: dbPrefs.track ?? prev.track,
+          trackLocked: dbPrefs.trackLocked ?? prev.trackLocked,
+          skills: dbPrefs.skills && dbPrefs.skills.length > 0 ? dbPrefs.skills : prev.skills,
+          projectSummary: dbPrefs.projectSummary?.trim() || prev.projectSummary,
+        }));
+        const modeParam = new URLSearchParams(window.location.search).get('mode');
+        if (modeParam !== 'browse') setProfileLinked(true);
+      });
+      void fetchApplicationStatusesFromDb(user.id).then((dbStatuses) => {
+        if (!active || !dbStatuses) return;
+        setStatuses((prev) => ({ ...dbStatuses, ...prev }));
       });
     });
     window.addEventListener(DATA_CHANGE_EVENT, refreshPlaces);

@@ -99,23 +99,24 @@ function CallbackRunner() {
   }, [router, searchParams]);
 
   return (
-    <main className="min-h-screen bg-mesh flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-xl border border-slate-100 px-8 py-10 text-center max-w-sm w-full">
+    <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[var(--bg-canvas)] p-4">
+      <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] px-8 py-10 text-center shadow-[var(--shadow-md)]">
         {error ? (
           <>
-            <p className="text-base font-extrabold text-slate-800">เชื่อม Google ไม่สำเร็จ</p>
-            <p className="text-xs font-medium text-slate-500 mt-2">{error}</p>
+            <p className="text-base font-extrabold text-[var(--ink)]">เชื่อม Google ไม่สำเร็จ</p>
+            <p className="mt-2 text-xs font-medium text-[var(--ink-2)]">{error}</p>
             <button
+              type="button"
               onClick={() => router.push('/login')}
-              className="mt-6 w-full py-3 rounded-full bg-[#141418] hover:bg-[#27272F] text-white font-bold text-sm transition-all"
+              className="btn-brand mt-6 !h-11 w-full"
             >
               กลับหน้าเข้าสู่ระบบ
             </button>
           </>
         ) : (
           <>
-            <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mx-auto mb-4"></div>
-            <p className="text-sm font-bold text-slate-600">กำลังเชื่อมบัญชี Google...</p>
+            <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-[var(--border)] border-t-[var(--accent)]" />
+            <p className="text-sm font-bold text-[var(--ink-2)]">กำลังเชื่อมบัญชี Google...</p>
           </>
         )}
       </div>

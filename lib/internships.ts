@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { fetchApprovedReviewsFromDb } from './internshipAdmin';
 import { applyPlaceOverrides } from './internshipOverrides';
 import {
   DEFAULT_PENDING_REVIEWS,
@@ -217,7 +218,7 @@ export async function importSeniorOrganizations(
     skills: row.skills,
     seniorCount: 1,
     latestYear: row.year,
-    description: `นำเข้าจากประวัติฝึกงานรุ่นพี่คณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย (ปีการศึกษา ${row.year})`,
+    description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย (ปีการศึกษา ${row.year})`,
   }));
 
   if (typeof window !== 'undefined') {
@@ -242,7 +243,7 @@ export async function importSeniorOrganizations(
         allowance: r.allowance,
         majors: [r.major],
         skills: r.skills,
-        description: `นำเข้าจากประวัติฝึกงานรุ่นพี่คณะวิทยาศาสตร์และเทคโนโลยี (ปี ${r.year})`,
+        description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี (ปี ${r.year})`,
         senior_count: 1,
         latest_year: r.year,
       })),
@@ -328,70 +329,58 @@ export async function deleteInternshipPlace(place: InternshipPlace): Promise<voi
   }
 }
 
+function mergePlacesByName(list: InternshipPlace[]): InternshipPlace[] {
+  const seen = new Set<string>();
+  return list.filter((p) => {
+    const key = p.name.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export async function loadInternshipPlaces(): Promise<InternshipPlace[]> {
   const localT1 = readLocalPlaces(CUSTOM_T1_STORAGE_KEY);
   const localT2 = readLocalPlaces(CUSTOM_T2_STORAGE_KEY);
   let dbT1: InternshipPlace[] = [];
   let dbT2: InternshipPlace[] = [];
+  let dbReviews: Awaited<ReturnType<typeof fetchApprovedReviewsFromDb>> = [];
 
   try {
-    const [{ data: orgs }, { data: postings }] = await Promise.all([
-      supabase
-        .from('internship_organizations')
-        .select('id,name,role_summary,province,work_mode,allowance,majors,skills,description,senior_count,latest_year')
-        .limit(80),
-      supabase
-        .from('internship_postings')
-        .select('id,title,organization_name,province,work_mode,allowance,majors,skills,source_label,deadline_label,apply_url,description')
-        .eq('active', true)
-        .limit(60),
+    const [{ data: orgs }, { data: postings }, revs] = await Promise.all([
+      supabase.from('internship_organizations').select('id,name,role_summary,province,work_mode,allowance,majors,skills,description,senior_count,latest_year').limit(80),
+      supabase.from('internship_postings').select('id,title,organization_name,province,work_mode,allowance,majors,skills,source_label,deadline_label,apply_url,description').eq('active', true).limit(60),
+      fetchApprovedReviewsFromDb(),
     ]);
-
+    dbReviews = revs;
     if (Array.isArray(orgs) && orgs.length > 0) {
       dbT1 = orgs.map((o) => ({
-        id: String(o.id),
-        tier: 1,
-        mono: String(o.name ?? 'OR').slice(0, 2).toUpperCase(),
-        avatarBg: '#EFF6FF',
-        avatarFg: '#0055FF',
-        name: String(o.name ?? ''),
-        role: o.role_summary ? String(o.role_summary) : undefined,
-        province: String(o.province ?? 'เลย'),
-        mode: String(o.work_mode ?? 'Onsite'),
-        allowance: String(o.allowance ?? 'สอบถามหน่วยงาน'),
-        majors: Array.isArray(o.majors) ? o.majors.map(String) : [],
-        skills: Array.isArray(o.skills) ? o.skills.map(String) : [],
-        description: String(o.description ?? ''),
-        seniorCount: typeof o.senior_count === 'number' ? o.senior_count : 1,
+        id: String(o.id), tier: 1, mono: String(o.name ?? 'OR').slice(0, 2).toUpperCase(),
+        avatarBg: '#EEF3F8', avatarFg: '#1E3A5F', name: String(o.name ?? ''),
+        role: o.role_summary ? String(o.role_summary) : undefined, province: String(o.province ?? 'เลย'),
+        mode: String(o.work_mode ?? 'Onsite'), allowance: String(o.allowance ?? 'สอบถามหน่วยงาน'),
+        majors: Array.isArray(o.majors) ? o.majors.map(String) : [], skills: Array.isArray(o.skills) ? o.skills.map(String) : [],
+        description: String(o.description ?? ''), seniorCount: typeof o.senior_count === 'number' ? o.senior_count : 1,
         latestYear: typeof o.latest_year === 'number' ? o.latest_year : 2568,
       }));
     }
-
     if (Array.isArray(postings) && postings.length > 0) {
       dbT2 = postings.map((p) => ({
-        id: String(p.id),
-        tier: 2,
-        mono: String(p.organization_name ?? 'JB').slice(0, 2).toUpperCase(),
-        avatarBg: '#EFF6FF',
-        avatarFg: '#0055FF',
-        name: String(p.title ?? ''),
-        org: String(p.organization_name ?? ''),
-        province: String(p.province ?? 'เลย'),
-        mode: String(p.work_mode ?? 'Onsite'),
+        id: String(p.id), tier: 2, mono: String(p.organization_name ?? 'JB').slice(0, 2).toUpperCase(),
+        avatarBg: '#EEF3F8', avatarFg: '#1E3A5F', name: String(p.title ?? ''), org: String(p.organization_name ?? ''),
+        province: String(p.province ?? 'เลย'), mode: String(p.work_mode ?? 'Onsite'),
         allowance: String(p.allowance ?? 'สอบถามหน่วยงาน'),
-        majors: Array.isArray(p.majors) ? p.majors.map(String) : [],
-        skills: Array.isArray(p.skills) ? p.skills.map(String) : [],
+        majors: Array.isArray(p.majors) ? p.majors.map(String) : [], skills: Array.isArray(p.skills) ? p.skills.map(String) : [],
         source: String(p.source_label ?? 'ประกาศตรงถึงคณะฯ'),
         deadline: p.deadline_label ? String(p.deadline_label) : undefined,
-        applyUrl: p.apply_url ? String(p.apply_url) : undefined,
-        description: String(p.description ?? ''),
+        applyUrl: p.apply_url ? String(p.apply_url) : undefined, description: String(p.description ?? ''),
       }));
     }
   } catch {
     // Tables not migrated yet — fall back to local + defaults.
   }
 
-  const tier1 = dbT1.length > 0 ? [...dbT1, ...localT1] : [...localT1, ...DEFAULT_TIER1_ORGS];
-  const tier2 = dbT2.length > 0 ? [...dbT2, ...localT2] : [...localT2, ...DEFAULT_TIER2_POSTINGS];
-  return applyPlaceOverrides([...tier1, ...tier2]);
+  const tier1 = mergePlacesByName([...dbT1, ...localT1, ...DEFAULT_TIER1_ORGS]);
+  const tier2 = mergePlacesByName([...dbT2, ...localT2, ...DEFAULT_TIER2_POSTINGS]);
+  return applyPlaceOverrides([...tier1, ...tier2], dbReviews);
 }

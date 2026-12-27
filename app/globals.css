@@ -102,6 +102,7 @@ html {
 }
 
 body {
+  overflow-x: clip;
   background: var(--bg-canvas);
   color: var(--ink);
   font-family: var(--font-thai), var(--font-display), -apple-system, BlinkMacSystemFont, sans-serif;

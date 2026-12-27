@@ -19,6 +19,7 @@ import {
 import { NotificationBell } from '@/components/NotificationBell';
 import { useTheme } from '@/context/ThemeContext';
 import { PROFILE_CHANGE_EVENT } from '@/lib/internships';
+import { clearLockModalSeen } from '@/lib/internshipWorkflow';
 
 type NavRole = 'student' | 'advisor' | 'admin' | null;
 
@@ -152,6 +153,7 @@ export function Navbar() {
     window.localStorage.removeItem('userRole');
     window.localStorage.removeItem('userEmail');
     window.localStorage.removeItem('userProfile');
+    clearLockModalSeen();
     setAuthenticated(false);
     setRole(null);
     setDisplayName('');
@@ -164,7 +166,7 @@ export function Navbar() {
       data-print-hide
       className="sticky top-0 z-50 h-16 border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md"
     >
-      <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-4 px-4 md:px-6">
+      <div className="mx-auto flex h-full w-full max-w-[1280px] min-w-0 items-center justify-between gap-2 px-3 sm:px-4 lg:gap-3 lg:px-6">
         {/* Brand */}
         <Link
           href={homeHref}
@@ -187,10 +189,10 @@ export function Navbar() {
             </svg>
           </span>
           <span className="leading-tight">
-            <span className="block text-[15px] font-extrabold tracking-tight text-[var(--ink)]">
+            <span className="block whitespace-nowrap text-[15px] font-extrabold tracking-tight text-[var(--ink)]">
               LRU Intern
             </span>
-            <span className="hidden text-[11px] font-medium text-[var(--ink-3)] sm:block">
+            <span className="hidden whitespace-nowrap text-[11px] font-medium text-[var(--ink-3)] xl:block">
               คณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย
             </span>
           </span>
@@ -198,7 +200,7 @@ export function Navbar() {
 
         {/* Centered Segmented Control (Signed-in Student) */}
         {authenticated && !isStaff && (
-          <nav className="seg-control hidden lg:inline-flex" aria-label="เมนูหลัก">
+          <nav className="seg-control hidden shrink-0 lg:inline-flex" aria-label="เมนูหลัก">
             {STUDENT_LINKS.map((link) => {
               const Icon = link.icon;
               const active = isActivePath(pathname, link.href);
@@ -207,9 +209,9 @@ export function Navbar() {
                   key={link.href}
                   href={link.href}
                   data-active={active ? 'true' : 'false'}
-                  className="seg-btn"
+                  className="seg-btn !px-2.5 !text-xs xl:!px-3.5 xl:!text-[13px]"
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 xl:h-4 xl:w-4" aria-hidden="true" />
                   <span>{link.label}</span>
                 </Link>
               );
@@ -219,36 +221,36 @@ export function Navbar() {
 
         {/* Staff Context Indicator */}
         {isStaff && (
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden min-w-0 items-center gap-2 lg:flex">
             <Link
               href={isAdmin ? '/admin' : '/advisor'}
-              className="seg-btn"
+              className="seg-btn max-w-[16rem] xl:max-w-none"
               data-active="true"
             >
-              <Shield className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              <span>{isAdmin ? 'พื้นที่จัดการแอดมินคณะฯ' : 'พื้นที่อาจารย์ที่ปรึกษา'}</span>
+              <Shield className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              <span className="truncate">{isAdmin ? 'พื้นที่จัดการแอดมินคณะฯ' : 'พื้นที่อาจารย์ที่ปรึกษา'}</span>
             </Link>
           </div>
         )}
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}
             title={isDark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}
-            className="btn-outline !h-9 !px-3 !text-xs"
+            className="btn-outline !h-9 !w-9 !px-0 !text-xs xl:!w-auto xl:!px-3"
           >
             {isDark ? (
               <>
                 <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                <span className="hidden sm:inline">โหมดสว่าง</span>
+                <span className="hidden xl:inline">โหมดสว่าง</span>
               </>
             ) : (
               <>
                 <Moon className="h-4 w-4 text-[var(--ink-2)]" aria-hidden="true" />
-                <span className="hidden sm:inline">โหมดมืด</span>
+                <span className="hidden xl:inline">โหมดมืด</span>
               </>
             )}
           </button>
@@ -263,14 +265,24 @@ export function Navbar() {
               </Link>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               {role && <NotificationBell role={role} email={userEmail} />}
-              <div className="hidden items-center gap-2 sm:flex">
-                <Link href="/profile" className="btn-outline !h-9 max-w-[11rem] !px-3 !text-xs" title={displayName || 'โปรไฟล์'}>
+              <div className="hidden items-center gap-1.5 md:flex">
+                <Link
+                  href="/profile"
+                  className="btn-outline !h-9 max-w-[7.5rem] !px-2.5 !text-xs xl:max-w-[10.5rem] xl:!px-3"
+                  title={displayName || 'โปรไฟล์'}
+                >
                   <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">{displayName || 'โปรไฟล์'}</span>
                 </Link>
-                <button type="button" onClick={handleSignOut} className="btn-outline !h-9 !px-3 !text-xs text-[var(--ink-2)]" aria-label="ออกจากระบบ">
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="btn-outline !h-9 !w-9 !px-0 text-[var(--ink-2)]"
+                  aria-label="ออกจากระบบ"
+                  title="ออกจากระบบ"
+                >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>

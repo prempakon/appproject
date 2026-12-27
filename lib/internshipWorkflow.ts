@@ -344,3 +344,32 @@ export function exportFacultySummaryCsv(apps: DocumentApplication[]): void {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+export const LOCK_MODAL_SESSION_KEY = 'lru_intern_lock_modal_seen_v1';
+
+export function readSeenLockModalKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(LOCK_MODAL_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markLockModalSeen(appKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(LOCK_MODAL_SESSION_KEY, appKey);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function clearLockModalSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(LOCK_MODAL_SESSION_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}

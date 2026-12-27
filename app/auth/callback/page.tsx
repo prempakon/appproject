@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../../lib/supabaseClient';
 import { getSessionUser, isEnvAdminEmail } from '../../../lib/auth';
 import { getMyProfile, isStudentProfileComplete } from '../../../lib/profiles';
+import { clearLockModalSeen } from '../../../lib/internshipWorkflow';
 
 export default function AuthCallbackPage() {
   return (
@@ -54,6 +55,7 @@ function CallbackRunner() {
         }
         const cleanEmail = (user.email ?? '').toLowerCase();
         if (!cleanEmail) throw new Error('ไม่พบอีเมลจาก Google');
+        clearLockModalSeen();
         if (await isEnvAdminEmail(cleanEmail)) {
           router.push('/admin');
           return;

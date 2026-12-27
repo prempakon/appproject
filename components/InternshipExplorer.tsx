@@ -31,7 +31,8 @@ import {
   saveStudentInternshipProfile, type StatusMap,
 } from '@/lib/internships';
 import {
-  WORKFLOW_CHANGE_EVENT, loadDocumentApplications, type DocumentApplication,
+  WORKFLOW_CHANGE_EVENT, loadDocumentApplications, markLockModalSeen, readSeenLockModalKey,
+  type DocumentApplication,
 } from '@/lib/internshipWorkflow';
 import { fetchDocumentApplicationsFromDb } from '@/lib/internshipWorkflowDb';
 
@@ -59,20 +60,17 @@ export function InternshipExplorer() {
   const [selectedId, setSelectedId] = useState<string>('t1-cs-01');
   const [trayOpen, setTrayOpen] = useState(false);
   const [profileLinked, setProfileLinked] = useState(false);
-  const [lockModalDismissed, setLockModalDismissed] = useState(false);
+  const [seenLockAppKey, setSeenLockAppKey] = useState<string | null>(null);
+  const [lockStateReady, setLockStateReady] = useState(false);
   const [lockModalForcedOpen, setLockModalForcedOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
-  const LOCK_MODAL_SESSION_KEY = 'lru_intern_lock_modal_seen_v1';
-
   const handleCloseLockModal = () => {
-    try {
-      window.sessionStorage.setItem(LOCK_MODAL_SESSION_KEY, '1');
-    } catch {
-      // Ignore storage errors.
+    if (activeAppKey) {
+      markLockModalSeen(activeAppKey);
+      setSeenLockAppKey(activeAppKey);
     }
-    setLockModalDismissed(true);
     setLockModalForcedOpen(false);
   };
 
@@ -91,26 +89,22 @@ export function InternshipExplorer() {
       list
         .filter((a) => !email || a.studentEmail.toLowerCase() === email)
         .sort((a, b) => b.roundNumber - a.roundNumber)[0] ?? null;
+    const getCachedEmail = () => (window.localStorage.getItem('userEmail') ?? '').toLowerCase();
     const hydrateTimer = window.setTimeout(() => {
       setProfile(loadStudentInternshipProfile());
       setStatuses(loadApplicationStatuses());
-      setLatestDocApp(pickLatest(loadDocumentApplications(), ''));
+      setLatestDocApp(pickLatest(loadDocumentApplications(), getCachedEmail()));
       const params = new URLSearchParams(window.location.search);
       setProfileLinked(params.get('mode') === 'match' || hasCompletedOnboarding());
-      try {
-        if (window.sessionStorage.getItem(LOCK_MODAL_SESSION_KEY) === '1') {
-          setLockModalDismissed(true);
-        }
-      } catch {
-        // Ignore storage errors.
-      }
+      setSeenLockAppKey(readSeenLockModalKey());
+      setLockStateReady(true);
     }, 0);
     const refreshPlaces = () => {
       void loadInternshipPlaces().then((loaded) => {
         if (active) setPlaces(loaded);
       });
     };
-    const refreshApps = () => setLatestDocApp(pickLatest(loadDocumentApplications(), ''));
+    const refreshApps = () => setLatestDocApp(pickLatest(loadDocumentApplications(), getCachedEmail()));
     refreshPlaces();
     void getSessionUser().then((user) => {
       if (!active || !user) return;
@@ -149,7 +143,10 @@ export function InternshipExplorer() {
   }, []);
 
   const activeApp = latestDocApp && latestDocApp.status !== 'rejected_by_company' ? latestDocApp : null;
-  const showLockModal = Boolean(activeApp && (lockModalForcedOpen || !lockModalDismissed));
+  const activeAppKey = activeApp ? `${activeApp.studentEmail.toLowerCase()}:${activeApp.id}` : '';
+  const showLockModal = Boolean(
+    activeApp && (lockModalForcedOpen || (lockStateReady && seenLockAppKey !== activeAppKey)),
+  );
 
   const flashToast = (message: string) => {
     setToast(message);

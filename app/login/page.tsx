@@ -13,6 +13,7 @@ import {
   verifyRecoveryFromUrl,
 } from '@/lib/auth';
 import { getMyProfile, isStudentProfileComplete } from '@/lib/profiles';
+import { clearLockModalSeen } from '@/lib/internshipWorkflow';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 
 type AuthMode = 'signin' | 'forgot' | 'reset';
@@ -59,6 +60,7 @@ function LoginForm() {
       localStorage.removeItem('userRole');
       localStorage.removeItem('userEmail');
       localStorage.removeItem('userProfile');
+      clearLockModalSeen();
     }
   }, [isUrlReset, redirectPath]);
 
@@ -86,6 +88,7 @@ function LoginForm() {
 
   const routeSignedInUser = async (userId: string, rawEmail: string) => {
     const cleanEmail = rawEmail.toLowerCase();
+    clearLockModalSeen();
     try {
       const profile = await getMyProfile(userId);
       const role: 'admin' | 'advisor' | 'student' =

@@ -56,7 +56,7 @@ for (const vp of VIEWPORTS) {
 
 test('theme toggle switches cleanly between Light and Dark Mode without overflow', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'networkidle' });
 
   const toDarkBtn = page.locator('header[data-print-hide] button[aria-label*="โหมดมืด"]');
   await expect(toDarkBtn).toBeVisible();
@@ -73,7 +73,7 @@ test('theme toggle switches cleanly between Light and Dark Mode without overflow
 
 test('mobile hamburger toggles cleanly on phone and stays hidden on desktop', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'networkidle' });
 
   const openBtn = page.locator('header[data-print-hide] button[aria-label="เปิดเมนู"]');
   await expect(openBtn).toBeVisible();

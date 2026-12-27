@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient';
 import { fetchApprovedReviewsFromDb } from './internshipAdmin';
-import { applyPlaceOverrides } from './internshipOverrides';
+import { applyPlaceOverrides, markPlaceDeleted, unmarkPlaceDeleted } from './internshipOverrides';
 import { DEFAULT_PENDING_REVIEWS, DEFAULT_STUDENT_PROFILE, DEFAULT_TIER1_ORGS, DEFAULT_TIER2_POSTINGS } from './internshipSeeds';
 import { dedupeCsvRows, normalizeOrgKey, unionUniqueStrings, type ParsedSeniorCsvRow } from './internshipCsv';
 import type { InternshipPlace, InternshipStatus, InternshipTier, StudentInternshipProfile } from './internshipMatching';
@@ -178,6 +178,7 @@ export async function importSeniorOrganizations(
     const existing = readLocalPlaces(CUSTOM_T1_STORAGE_KEY);
     const byKey = new Map(existing.map((p) => [normalizeOrgKey(p.name), p]));
     uniqueRows.forEach((item, idx) => {
+      unmarkPlaceDeleted(1, item.name);
       const key = normalizeOrgKey(item.name);
       const prev = byKey.get(key);
       if (prev) {
@@ -262,6 +263,7 @@ export async function saveCustomTier2Postings(
     const dbByKey = new Map((Array.isArray(dbRows) ? dbRows : []).map((p) => [normalizeOrgKey(`${String(p.title ?? '')} ${String(p.organization_name ?? '')}`), p]));
     const toInsert: Record<string, unknown>[] = [];
     for (const p of postings) {
+      unmarkPlaceDeleted(2, p.name);
       const hit = dbByKey.get(normalizeOrgKey(`${p.name} ${p.org ?? ''}`));
       if (hit) {
         await supabase.from('internship_postings').update({
@@ -284,32 +286,36 @@ export async function saveCustomTier2Postings(
 }
 
 export async function deleteInternshipPlace(place: InternshipPlace): Promise<void> {
+  const targetKey = normalizeOrgKey(place.name);
   const storageKey = place.tier === 1 ? CUSTOM_T1_STORAGE_KEY : CUSTOM_T2_STORAGE_KEY;
   if (typeof window !== 'undefined') {
     const existing = readLocalPlaces(storageKey);
-    const next = existing.filter((p) => p.id !== place.id);
+    const next = existing.filter((p) => p.id !== place.id && normalizeOrgKey(p.name) !== targetKey);
     if (next.length !== existing.length) {
       try {
         window.localStorage.setItem(storageKey, JSON.stringify(next));
-        window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
-      } catch {
-        // Ignore storage errors.
-      }
+      } catch { /* Ignore storage errors. */ }
     }
   }
+  markPlaceDeleted(place);
 
-  const isLocalOrSeed = /^(t1-|t2-|csv-|sync-|manual-)/.test(place.id);
-  if (!isLocalOrSeed) {
-    try {
-      const table = place.tier === 1 ? 'internship_organizations' : 'internship_postings';
-      await supabase.from(table).delete().eq('id', place.id);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const table = place.tier === 1 ? 'internship_organizations' : 'internship_postings';
+  const nameCol = place.tier === 1 ? 'name' : 'title';
+  try {
+    const idsToDelete = new Set<string>();
+    if (uuidRe.test(place.id)) idsToDelete.add(place.id);
+    if (targetKey) {
+      const { data: rows } = await supabase.from(table).select(`id,${nameCol}`).limit(500);
+      for (const row of (Array.isArray(rows) ? rows : []) as Record<string, unknown>[]) {
+        if (normalizeOrgKey(String(row[nameCol] ?? '')) === targetKey && uuidRe.test(String(row.id ?? ''))) {
+          idsToDelete.add(String(row.id));
+        }
       }
-    } catch {
-      // Ignore DB delete failures when tables are unavailable.
     }
-  }
+    if (idsToDelete.size > 0) await supabase.from(table).delete().in('id', Array.from(idsToDelete));
+  } catch { /* Ignore DB delete failures when tables/policies are unavailable. */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
 }
 
 function mergePlacesByName(list: InternshipPlace[]): InternshipPlace[] {
@@ -331,8 +337,8 @@ export async function loadInternshipPlaces(): Promise<InternshipPlace[]> {
 
   try {
     const [{ data: orgs }, { data: postings }, revs] = await Promise.all([
-      supabase.from('internship_organizations').select('id,name,role_summary,province,work_mode,allowance,majors,skills,description,senior_count,latest_year').limit(80),
-      supabase.from('internship_postings').select('id,title,organization_name,province,work_mode,allowance,majors,skills,source_label,deadline_label,apply_url,description').eq('active', true).limit(60),
+      supabase.from('internship_organizations').select('id,name,role_summary,province,work_mode,allowance,majors,skills,description,senior_count,latest_year').limit(500),
+      supabase.from('internship_postings').select('id,title,organization_name,province,work_mode,allowance,majors,skills,source_label,deadline_label,apply_url,description').eq('active', true).limit(200),
       fetchApprovedReviewsFromDb(),
     ]);
     dbReviews = revs;

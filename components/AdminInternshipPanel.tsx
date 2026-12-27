@@ -24,8 +24,6 @@ interface AdminInternshipPanelProps {
   onDataChange?: () => void;
 }
 
-const isSeedPlace = (id: string) => /^(t1-|t2-)/.test(id);
-
 export function AdminInternshipPanel({
   mode = 'places',
   onDataChange,
@@ -43,6 +41,8 @@ export function AdminInternshipPanel({
 
   const [showManualForm, setShowManualForm] = useState(false);
   const [editingPlace, setEditingPlace] = useState<InternshipPlace | null>(null);
+  const [deletingPlace, setDeletingPlace] = useState<InternshipPlace | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const reloadPlaces = () => {
@@ -126,11 +126,26 @@ export function AdminInternshipPanel({
     flashToast('เพิ่มประกาศรับฝึกงานเรียบร้อยแล้ว');
   };
 
-  const handleDeletePlace = async (place: InternshipPlace) => {
-    await deleteInternshipPlace(place);
-    reloadPlaces();
-    onDataChange?.();
-    flashToast(`ลบ "${place.name}" เรียบร้อยแล้ว`);
+  useEffect(() => {
+    if (!deletingPlace) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !deletingBusy) setDeletingPlace(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [deletingPlace, deletingBusy]);
+
+  const handleConfirmDeletePlace = async () => {
+    if (!deletingPlace) return;
+    const target = deletingPlace;
+    setDeletingBusy(true);
+    try {
+      await deleteInternshipPlace(target);
+      setDeletingPlace(null);
+      reloadPlaces();
+      onDataChange?.();
+      flashToast(`ลบ "${target.name}" เรียบร้อยแล้ว`);
+    } finally {
+      setDeletingBusy(false);
+    }
   };
 
   const handleSaveEditedPlace = (updated: InternshipPlace) => {
@@ -324,11 +339,9 @@ export function AdminInternshipPanel({
                       <button type="button" onClick={() => setEditingPlace(place)} className="btn-outline !h-7 !px-2 !text-[11px]">
                         <Pencil className="h-3 w-3" />แก้ไข
                       </button>
-                      {!isSeedPlace(place.id) && (
-                        <button type="button" onClick={() => void handleDeletePlace(place)} className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 text-[11px] font-bold text-[var(--danger-text)] hover:opacity-85">
-                          <Trash2 className="h-3 w-3" />ลบ
-                        </button>
-                      )}
+                      <button type="button" onClick={() => setDeletingPlace(place)} className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 text-[11px] font-bold text-[var(--danger-text)] hover:opacity-85">
+                        <Trash2 className="h-3 w-3" />ลบ
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -339,6 +352,22 @@ export function AdminInternshipPanel({
       </section>
 
       {editingPlace && <AdminPlaceEditModal place={editingPlace} onClose={() => setEditingPlace(null)} onSave={handleSaveEditedPlace} />}
+      {deletingPlace && (
+        <div role="dialog" aria-modal="true" aria-labelledby="delete-place-title" onClick={() => !deletingBusy && setDeletingPlace(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-6 shadow-[var(--shadow-md)]">
+            <h3 id="delete-place-title" className="text-base font-extrabold text-[var(--ink)]">ยืนยันลบสถานที่ฝึกงาน</h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--ink-2)]">
+              ต้องการลบ <strong className="text-[var(--ink)]">&ldquo;{deletingPlace.name}&rdquo;</strong> ({deletingPlace.tier === 1 ? 'Tier 1 · ฐานข้อมูลคณะฯ' : 'Tier 2 · ประกาศเปิดรับ'}) ออกจากรายการหรือไม่? รายการนี้จะถูกนำออกจากหน้าค้นหาของนักศึกษาทันที
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={deletingBusy} onClick={() => setDeletingPlace(null)} className="btn-outline !h-9 !px-4 !text-xs">ยกเลิก</button>
+              <button type="button" disabled={deletingBusy} onClick={() => void handleConfirmDeletePlace()} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--danger-border)] bg-red-600 px-4 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60">
+                <Trash2 className="h-3.5 w-3.5" />{deletingBusy ? 'กำลังลบ...' : 'ยืนยันลบ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <Toast message={toast} />
     </div>
   );

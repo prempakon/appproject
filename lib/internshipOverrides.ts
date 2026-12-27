@@ -6,8 +6,58 @@ import type { InternshipPlace, PendingReviewItem } from './internshipMatching';
 
 const PLACE_OVERRIDES_KEY = 'lru_intern_place_overrides_v2';
 const CUSTOM_T1_KEY = 'lru_intern_custom_orgs_v1';
+const DELETED_PLACES_KEY = 'lru_intern_deleted_places_v1';
 const DATA_EVENT = 'lru-intern-data-change';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const deletedPlaceKey = (tier: number, name: string) => `${tier}::${normalizeOrgKey(name)}`;
+
+export function loadDeletedPlaceKeys(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(DELETED_PLACES_KEY);
+    const arr = raw ? (JSON.parse(raw) as unknown[]) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeletedPlaceKeys(keys: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DELETED_PLACES_KEY, JSON.stringify(Array.from(keys)));
+    window.dispatchEvent(new Event(DATA_EVENT));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function markPlaceDeleted(place: InternshipPlace): void {
+  const keys = loadDeletedPlaceKeys();
+  keys.add(place.id);
+  const nameKey = deletedPlaceKey(place.tier, place.name);
+  if (normalizeOrgKey(place.name)) keys.add(nameKey);
+  if (typeof window !== 'undefined') {
+    try {
+      const map = loadPlaceOverrides();
+      if (place.id in map) {
+        delete map[place.id];
+        window.localStorage.setItem(PLACE_OVERRIDES_KEY, JSON.stringify(map));
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  saveDeletedPlaceKeys(keys);
+}
+
+export function unmarkPlaceDeleted(tier: number, name: string): void {
+  const keys = loadDeletedPlaceKeys();
+  const nameKey = deletedPlaceKey(tier, name);
+  if (!keys.delete(nameKey)) return;
+  saveDeletedPlaceKeys(keys);
+}
 
 export function loadPlaceOverrides(): Record<string, Partial<InternshipPlace>> {
   if (typeof window === 'undefined') return {};
@@ -80,6 +130,10 @@ export function applyPlaceOverrides(
   places: InternshipPlace[],
   dbApprovedReviews: PendingReviewItem[] = [],
 ): InternshipPlace[] {
+  const deleted = loadDeletedPlaceKeys();
+  const visible = deleted.size > 0
+    ? places.filter((p) => !deleted.has(p.id) && !deleted.has(deletedPlaceKey(p.tier, p.name)))
+    : places;
   const map = loadPlaceOverrides();
   const localApproved = loadPendingReviews().filter((r) => r.status === 'approved');
   const seenRev = new Set<string>();
@@ -92,9 +146,9 @@ export function applyPlaceOverrides(
     }
   }
   const hasOverrides = Object.keys(map).length > 0;
-  if (!hasOverrides && approvedReviews.length === 0) return places;
+  if (!hasOverrides && approvedReviews.length === 0) return visible;
 
-  return places.map((place) => {
+  return visible.map((place) => {
     const base = map[place.id] ? { ...place, ...map[place.id] } : place;
     if (base.tier !== 1 || approvedReviews.length === 0) return base;
     const key = base.name.trim().toLowerCase();
@@ -111,6 +165,7 @@ export function applyPlaceOverrides(
 
 export function addCustomTier1Organization(place: InternshipPlace): void {
   const targetKey = normalizeOrgKey(place.name);
+  unmarkPlaceDeleted(1, place.name);
   if (typeof window !== 'undefined') {
     try {
       const raw = window.localStorage.getItem(CUSTOM_T1_KEY);

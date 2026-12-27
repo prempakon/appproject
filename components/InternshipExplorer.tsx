@@ -224,7 +224,18 @@ export function InternshipExplorer() {
           <button type="button" role="tab" aria-selected={!profileLinked} data-active={!profileLinked ? 'true' : 'false'} onClick={() => setProfileLinked(false)} className="seg-btn !text-xs">
             <Globe className="h-3.5 w-3.5" aria-hidden="true" />ดูทั้งหมด
           </button>
-          <button type="button" role="tab" aria-selected={profileLinked} data-active={profileLinked ? 'true' : 'false'} onClick={() => { if (hasCompletedOnboarding()) setProfileLinked(true); else router.push('/profile'); }} className="seg-btn !text-xs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profileLinked}
+            data-active={profileLinked ? 'true' : 'false'}
+            onClick={() => { if (hasCompletedOnboarding()) setProfileLinked(true); else router.push('/profile'); }}
+            className={`seg-btn !text-xs transition-colors ${
+              profileLinked
+                ? '!bg-[var(--accent)] !text-white shadow-xs'
+                : 'border border-[var(--accent-border)] bg-[var(--accent-soft)]/70 !text-[var(--accent)] hover:bg-[var(--accent-soft)]'
+            }`}
+          >
             <Link2 className="h-3.5 w-3.5" aria-hidden="true" />จับคู่จากข้อมูลของฉัน
           </button>
         </div>

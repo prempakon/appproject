@@ -308,6 +308,18 @@ export function InternshipDetailPane({
         </div>
       </section>
 
+      {/* Organization Info Summary Grid (balances detail pane with real DB fields) */}
+      <section className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4">
+        <h3 className="text-xs font-bold text-[var(--ink)]">ข้อมูลหน่วยงานและเงื่อนไขการฝึก</h3>
+        <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+          <div><dt className="text-[11px] font-medium text-[var(--ink-3)]">แผนก / ตำแหน่ง</dt><dd className="font-semibold text-[var(--ink)]">{place.department || place.role || 'สอบถามหน่วยงาน'}</dd></div>
+          <div><dt className="text-[11px] font-medium text-[var(--ink-3)]">สาขาวิชาที่รับ</dt><dd className="font-semibold text-[var(--ink)]">{place.majors.join(', ') || '-'}</dd></div>
+          <div><dt className="text-[11px] font-medium text-[var(--ink-3)]">พื้นที่ / รูปแบบ</dt><dd className="font-semibold text-[var(--ink)]">{formatProvinceLabel(place.province)} · {place.mode}</dd></div>
+          <div><dt className="text-[11px] font-medium text-[var(--ink-3)]">สวัสดิการ / เบี้ยเลี้ยง</dt><dd className="font-semibold text-[var(--ink)]">{place.allowance}</dd></div>
+          {place.address && <div className="sm:col-span-2"><dt className="text-[11px] font-medium text-[var(--ink-3)]">ที่ตั้งหน่วยงาน</dt><dd className="font-semibold text-[var(--ink)]">{place.address}</dd></div>}
+        </dl>
+      </section>
+
       {/* Senior Reviews (Tier 1) or Deep-Link Fallback (Tier 2) */}
       {place.tier === 1 && place.reviews && place.reviews.length > 0 ? (
         <section className="mt-5">

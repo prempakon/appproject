@@ -167,6 +167,7 @@ h3 {
   text-wrap: balance;
 }
 
+@layer components {
 /* Tactile 4-tier button system */
 .btn-brand {
   display: inline-flex;
@@ -267,9 +268,9 @@ h3 {
   color: var(--accent);
 }
 .btn-bookmark[data-saved="true"] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .seg-control {
@@ -333,6 +334,7 @@ html[data-theme="dark"] .seg-btn[data-active="true"] {
   background: var(--bg-subtle);
   color: var(--ink-2);
   border: 1px solid var(--border);
+}
 }
 
 /* Resume / PDF print layout — STRICT WHITE PAPER & DARK INK */

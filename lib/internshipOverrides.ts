@@ -1,6 +1,7 @@
 // Local/DB override helpers so Admin Tab 1 can Create, Edit, and Promote Tier 1/2 places cleanly.
 import { supabase } from './supabaseClient';
 import { loadPendingReviews } from './internshipAdmin';
+import { normalizeOrgKey, unionUniqueStrings } from './internshipCsv';
 import type { InternshipPlace, PendingReviewItem } from './internshipMatching';
 
 const PLACE_OVERRIDES_KEY = 'lru_intern_place_overrides_v2';
@@ -109,37 +110,83 @@ export function applyPlaceOverrides(
 }
 
 export function addCustomTier1Organization(place: InternshipPlace): void {
+  const targetKey = normalizeOrgKey(place.name);
   if (typeof window !== 'undefined') {
     try {
       const raw = window.localStorage.getItem(CUSTOM_T1_KEY);
       const existing: InternshipPlace[] = raw ? (JSON.parse(raw) as InternshipPlace[]) : [];
-      const merged = [place, ...existing.filter((p) => p.id !== place.id)];
+      const match = existing.find((p) => normalizeOrgKey(p.name) === targetKey);
+      const merged = match
+        ? existing.map((p) =>
+            normalizeOrgKey(p.name) === targetKey
+              ? {
+                  ...p,
+                  ...place,
+                  id: p.id,
+                  majors: unionUniqueStrings(p.majors, place.majors),
+                  skills: unionUniqueStrings(p.skills, place.skills),
+                  seniorCount: Math.max(p.seniorCount ?? 1, place.seniorCount ?? 1),
+                  latestYear: Math.max(p.latestYear ?? 2568, place.latestYear ?? 2569),
+                }
+              : p,
+          )
+        : [place, ...existing];
       window.localStorage.setItem(CUSTOM_T1_KEY, JSON.stringify(merged));
       window.dispatchEvent(new Event(DATA_EVENT));
     } catch {
       // Ignore storage errors.
     }
   }
-  void supabase
-    .from('internship_organizations')
-    .insert({
-      name: place.name,
-      role_summary: place.role ?? null,
-      department: place.department ?? null,
-      address: place.address ?? null,
-      province: place.province,
-      work_mode: place.mode,
-      allowance: place.allowance,
-      majors: place.majors,
-      skills: place.skills,
-      description: place.description,
-      senior_count: place.seniorCount ?? 1,
-      latest_year: place.latestYear ?? 2569,
-      contact_name: place.contactName ?? null,
-      contact_position: place.contactPosition ?? null,
-      contact_phone: place.contactPhone ?? null,
-      contact_email: place.contactEmail ?? null,
-      is_verified: true,
-    })
-    .then(() => null, () => null);
+  void (async () => {
+    try {
+      const { data: rows } = await supabase
+        .from('internship_organizations')
+        .select('id,name,majors,skills,senior_count,latest_year')
+        .limit(300);
+      const existing = Array.isArray(rows)
+        ? rows.find((r) => normalizeOrgKey(String(r.name ?? '')) === targetKey)
+        : null;
+      if (existing) {
+        await supabase
+          .from('internship_organizations')
+          .update({
+            role_summary: place.role ?? null,
+            department: place.department ?? null,
+            address: place.address ?? null,
+            majors: unionUniqueStrings(Array.isArray(existing.majors) ? existing.majors.map(String) : [], place.majors),
+            skills: unionUniqueStrings(Array.isArray(existing.skills) ? existing.skills.map(String) : [], place.skills),
+            senior_count: Math.max(Number(existing.senior_count) || 1, place.seniorCount ?? 1),
+            latest_year: Math.max(Number(existing.latest_year) || 2568, place.latestYear ?? 2569),
+            contact_name: place.contactName ?? null,
+            contact_position: place.contactPosition ?? null,
+            contact_phone: place.contactPhone ?? null,
+            contact_email: place.contactEmail ?? null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existing.id);
+      } else {
+        await supabase.from('internship_organizations').insert({
+          name: place.name,
+          role_summary: place.role ?? null,
+          department: place.department ?? null,
+          address: place.address ?? null,
+          province: place.province,
+          work_mode: place.mode,
+          allowance: place.allowance,
+          majors: place.majors,
+          skills: place.skills,
+          description: place.description,
+          senior_count: place.seniorCount ?? 1,
+          latest_year: place.latestYear ?? 2569,
+          contact_name: place.contactName ?? null,
+          contact_position: place.contactPosition ?? null,
+          contact_phone: place.contactPhone ?? null,
+          contact_email: place.contactEmail ?? null,
+          is_verified: true,
+        });
+      }
+    } catch {
+      // Best-effort DB sync; local override already updated.
+    }
+  })();
 }

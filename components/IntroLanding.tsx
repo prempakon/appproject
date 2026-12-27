@@ -55,9 +55,9 @@ export function IntroLanding() {
             <p className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-2)]">
               คณะวิทยาศาสตร์และเทคโนโลยี · มหาวิทยาลัยราชภัฏเลย
             </p>
-            <h1 className="mt-4 text-[2.25rem] font-extrabold leading-[1.15] tracking-[-0.025em] text-[var(--ink)] sm:text-[2.85rem] lg:text-[3.2rem]">
+            <h1 className="mt-4 text-[2.25rem] font-extrabold leading-[1.32] tracking-[-0.02em] text-[var(--ink)] sm:text-[2.85rem] lg:text-[3.15rem]">
               หาที่ฝึกงานที่ใช่ตามสายเรียน
-              <span className="mt-1 block text-[var(--ink-3)]">
+              <span className="mt-1.5 block text-[var(--ink-3)]">
                 ครบตั้งแต่จับคู่ถึง<span className="whitespace-nowrap">เรซูเม่ A4</span>
               </span>
             </h1>

@@ -14,7 +14,7 @@ import {
 import type { InternshipPlace, PendingReviewItem } from '@/lib/internshipMatching';
 import type { ParsedSeniorCsvRow } from '@/lib/internshipCsv';
 import {
-  DATA_CHANGE_EVENT, DEFAULT_PENDING_REVIEWS, deleteInternshipPlace,
+  DATA_CHANGE_EVENT, DEFAULT_PENDING_REVIEWS, analyzeCsvDuplicates, deleteInternshipPlace,
   downloadSeniorCsvTemplate, importSeniorOrganizations, loadInternshipPlaces,
   loadPendingReviews, parseSeniorCsv, saveCustomTier2Postings, savePendingReviews,
 } from '@/lib/internships';
@@ -86,8 +86,11 @@ export function AdminInternshipPanel({
         setParsedRows([]);
         setCsvMessage({ text: parsed.error, isError: true });
       } else {
+        const summary = analyzeCsvDuplicates(parsed.rows, places);
         setParsedRows(parsed.rows);
-        setCsvMessage({ text: `อ่านไฟล์ ${file.name} สำเร็จ — พบ ${parsed.rows.length} หน่วยงาน กดยืนยันเพื่อนำเข้า` });
+        setCsvMessage({
+          text: `อ่านไฟล์ ${file.name} สำเร็จ (${summary.collapsedFromRows} แถว → ${summary.mergedRows.length} หน่วยงาน: เพิ่มใหม่ ${summary.newCount} แห่ง · ซ้ำกับในระบบจะอัปเดตรวมข้อมูล ${summary.duplicateCount} แห่ง)`,
+        });
       }
     } catch {
       setParsedRows([]);
@@ -101,14 +104,15 @@ export function AdminInternshipPanel({
     try {
       const res = await importSeniorOrganizations(parsedRows);
       setParsedRows([]);
+      const summaryText = `เพิ่มใหม่ ${res.imported} แห่ง · อัปเดตรวมข้อมูลที่ซ้ำ ${res.merged} แห่ง (รวม ${res.totalUnique} หน่วยงาน)`;
       setCsvMessage({
         text: res.persistedInDb
-          ? `นำเข้า ${res.imported} หน่วยงานลง Supabase และหน้าสำรวจเรียบร้อยแล้ว`
-          : `นำเข้า ${res.imported} หน่วยงานขึ้นหน้าสำรวจแล้ว (บันทึกไว้ในเครื่อง — รัน SQL migration เพื่อเก็บถาวร)`,
+          ? `${summaryText} ลง Supabase และหน้าสำรวจเรียบร้อยแล้ว`
+          : `${summaryText} ขึ้นหน้าสำรวจแล้ว (บันทึกไว้ในเครื่อง — รัน SQL migration เพื่อเก็บถาวร)`,
       });
       reloadPlaces();
       onDataChange?.();
-      flashToast(`นำเข้า ${res.imported} หน่วยงานสำเร็จ`);
+      flashToast(summaryText);
     } finally {
       setImportingCsv(false);
     }

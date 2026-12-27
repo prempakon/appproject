@@ -173,10 +173,18 @@ export function Navbar() {
         >
           <span
             aria-hidden="true"
-            className="flex h-[34px] w-[34px] flex-col items-start justify-center gap-[3px] rounded-[10px] bg-[var(--primary-ink)] px-2"
+            className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-[var(--primary-ink)] text-[var(--primary-ink-fg)]"
           >
-            <span className="block h-[4px] w-[18px] rounded-[2px] bg-[var(--primary-ink-fg)]" />
-            <span className="block h-[4px] w-[11px] rounded-[2px] bg-[var(--accent)]" />
+            <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none">
+              <path
+                d="M6.5 5.5v13h11"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <rect x="13.5" y="5" width="4.5" height="4.5" rx="1.2" fill="#38BDF8" />
+            </svg>
           </span>
           <span className="leading-tight">
             <span className="block text-[15px] font-extrabold tracking-tight text-[var(--ink)]">
@@ -274,7 +282,7 @@ export function Navbar() {
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'}
-            className="btn-outline !h-9 !w-9 !px-0 lg:hidden"
+            className={`btn-outline !h-9 !w-9 !px-0 ${authenticated ? 'lg:hidden' : 'sm:hidden'}`}
           >
             {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>

@@ -1,32 +1,13 @@
 import { supabase } from './supabaseClient';
 import { fetchApprovedReviewsFromDb } from './internshipAdmin';
 import { applyPlaceOverrides } from './internshipOverrides';
-import {
-  DEFAULT_PENDING_REVIEWS,
-  DEFAULT_STUDENT_PROFILE,
-  DEFAULT_TIER1_ORGS,
-  DEFAULT_TIER2_POSTINGS,
-} from './internshipSeeds';
-import type { ParsedSeniorCsvRow } from './internshipCsv';
-import type {
-  InternshipPlace,
-  InternshipStatus,
-  InternshipTier,
-  StudentInternshipProfile,
-} from './internshipMatching';
+import { DEFAULT_PENDING_REVIEWS, DEFAULT_STUDENT_PROFILE, DEFAULT_TIER1_ORGS, DEFAULT_TIER2_POSTINGS } from './internshipSeeds';
+import { dedupeCsvRows, normalizeOrgKey, unionUniqueStrings, type ParsedSeniorCsvRow } from './internshipCsv';
+import type { InternshipPlace, InternshipStatus, InternshipTier, StudentInternshipProfile } from './internshipMatching';
 
-export {
-  DEFAULT_PENDING_REVIEWS,
-  DEFAULT_STUDENT_PROFILE,
-  DEFAULT_TIER1_ORGS,
-  DEFAULT_TIER2_POSTINGS,
-};
-export { downloadSeniorCsvTemplate, parseSeniorCsv } from './internshipCsv';
-export {
-  loadAdviseeInternshipSummary,
-  loadPendingReviews,
-  savePendingReviews,
-} from './internshipAdmin';
+export { DEFAULT_PENDING_REVIEWS, DEFAULT_STUDENT_PROFILE, DEFAULT_TIER1_ORGS, DEFAULT_TIER2_POSTINGS };
+export { analyzeCsvDuplicates, downloadSeniorCsvTemplate, normalizeOrgKey, parseSeniorCsv } from './internshipCsv';
+export { loadAdviseeInternshipSummary, loadPendingReviews, savePendingReviews } from './internshipAdmin';
 
 const PROFILE_STORAGE_KEY = 'lru_intern_profile_v1';
 const ONBOARDING_STORAGE_KEY = 'lru_intern_onboarded_v1';
@@ -69,19 +50,14 @@ export function loadStudentInternshipProfile(): StudentInternshipProfile {
         ...DEFAULT_STUDENT_PROFILE,
         ...parsed,
         skills: Array.isArray(parsed.skills) ? parsed.skills : DEFAULT_STUDENT_PROFILE.skills,
-        provinces: Array.isArray(parsed.provinces)
-          ? parsed.provinces
-          : DEFAULT_STUDENT_PROFILE.provinces,
+        provinces: Array.isArray(parsed.provinces) ? parsed.provinces : DEFAULT_STUDENT_PROFILE.provinces,
         modes: Array.isArray(parsed.modes) ? parsed.modes : DEFAULT_STUDENT_PROFILE.modes,
       };
     }
     const legacyRaw = window.localStorage.getItem('userProfile');
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as { name?: string };
-      return {
-        ...DEFAULT_STUDENT_PROFILE,
-        name: legacy.name?.trim() || DEFAULT_STUDENT_PROFILE.name,
-      };
+      return { ...DEFAULT_STUDENT_PROFILE, name: legacy.name?.trim() || DEFAULT_STUDENT_PROFILE.name };
     }
   } catch {
     // Fall back to default profile.
@@ -167,19 +143,10 @@ async function syncStatusToSupabase(
     const userId = data.session?.user?.id;
     if (!userId) return;
     if (status === null) {
-      await supabase
-        .from('student_applications')
-        .delete()
-        .eq('user_id', userId)
-        .eq('target_id', targetId);
+      await supabase.from('student_applications').delete().eq('user_id', userId).eq('target_id', targetId);
     } else {
       await supabase.from('student_applications').upsert(
-        {
-          user_id: userId,
-          target_id: targetId,
-          target_tier: tier,
-          status,
-        },
+        { user_id: userId, target_id: targetId, target_tier: tier, status },
         { onConflict: 'user_id,target_id' },
       );
     }
@@ -202,58 +169,78 @@ function readLocalPlaces(key: string): InternshipPlace[] {
 
 export async function importSeniorOrganizations(
   rows: ParsedSeniorCsvRow[],
-): Promise<{ imported: number; persistedInDb: boolean }> {
-  const newOrgs: InternshipPlace[] = rows.map((row, idx) => ({
-    id: `csv-t1-${Date.now()}-${idx}`,
-    tier: 1,
-    mono: row.name.replace(/^(บริษัท|ศูนย์|สำนักงาน|โรงพยาบาล)\s*/, '').slice(0, 2).toUpperCase() || 'OR',
-    avatarBg: '#EFF6FF',
-    avatarFg: '#0055FF',
-    name: row.name,
-    role: `หน่วยงานฝึกงานสาขา${row.major}`,
-    province: row.province,
-    mode: row.mode,
-    allowance: row.allowance,
-    majors: [row.major],
-    skills: row.skills,
-    seniorCount: 1,
-    latestYear: row.year,
-    description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย (ปีการศึกษา ${row.year})`,
-  }));
+): Promise<{ imported: number; merged: number; totalUnique: number; persistedInDb: boolean }> {
+  const uniqueRows = dedupeCsvRows(rows);
+  let imported = 0;
+  let merged = 0;
 
   if (typeof window !== 'undefined') {
     const existing = readLocalPlaces(CUSTOM_T1_STORAGE_KEY);
-    const merged = [...newOrgs, ...existing];
+    const byKey = new Map(existing.map((p) => [normalizeOrgKey(p.name), p]));
+    uniqueRows.forEach((item, idx) => {
+      const key = normalizeOrgKey(item.name);
+      const prev = byKey.get(key);
+      if (prev) {
+        merged += 1;
+        byKey.set(key, {
+          ...prev, majors: unionUniqueStrings(prev.majors, item.majors),
+          skills: unionUniqueStrings(prev.skills, item.skills), latestYear: Math.max(prev.latestYear ?? 2568, item.year),
+          seniorCount: item.year > (prev.latestYear ?? 2568) ? (prev.seniorCount ?? 1) + item.seniorCount : Math.max(prev.seniorCount ?? 1, item.seniorCount),
+        });
+      } else {
+        imported += 1;
+        byKey.set(key, {
+          id: `csv-t1-${Date.now()}-${idx}`, tier: 1,
+          mono: item.name.replace(/^(บริษัท|ศูนย์|สำนักงาน|โรงพยาบาล)\s*/, '').slice(0, 2).toUpperCase() || 'OR',
+          avatarBg: '#EEF3F8', avatarFg: '#1E3A5F', name: item.name, role: `หน่วยงานฝึกงานสาขา${item.majors[0] ?? ''}`,
+          province: item.province, mode: item.mode, allowance: item.allowance, majors: item.majors, skills: item.skills,
+          seniorCount: item.seniorCount, latestYear: item.year,
+          description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี มรภ.เลย (ปีการศึกษา ${item.year})`,
+        });
+      }
+    });
     try {
-      window.localStorage.setItem(CUSTOM_T1_STORAGE_KEY, JSON.stringify(merged));
+      window.localStorage.setItem(CUSTOM_T1_STORAGE_KEY, JSON.stringify(Array.from(byKey.values())));
       window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
-    } catch {
-      // Ignore storage errors.
-    }
+    } catch { /* Ignore storage errors. */ }
   }
 
   let persistedInDb = false;
   try {
-    const { error } = await supabase.from('internship_organizations').insert(
-      rows.map((r) => ({
-        name: r.name,
-        role_summary: `หน่วยงานฝึกงานสาขา${r.major}`,
-        province: r.province,
-        work_mode: r.mode,
-        allowance: r.allowance,
-        majors: [r.major],
-        skills: r.skills,
-        description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี (ปี ${r.year})`,
-        senior_count: 1,
-        latest_year: r.year,
-      })),
-    );
-    if (!error) persistedInDb = true;
-  } catch {
-    persistedInDb = false;
-  }
+    const { data: dbRows, error: readErr } = await supabase.from('internship_organizations').select('id,name,majors,skills,senior_count,latest_year').limit(500);
+    if (!readErr && Array.isArray(dbRows)) {
+      const dbByKey = new Map(dbRows.map((o) => [normalizeOrgKey(String(o.name ?? '')), o]));
+      const toInsert: Record<string, unknown>[] = [];
+      let dbImported = 0; let dbMerged = 0;
+      for (const item of uniqueRows) {
+        const hit = dbByKey.get(normalizeOrgKey(item.name));
+        if (hit) {
+          dbMerged += 1;
+          const oldYear = Number(hit.latest_year) || 2568; const oldCount = Number(hit.senior_count) || 1;
+          await supabase.from('internship_organizations').update({
+            majors: unionUniqueStrings(Array.isArray(hit.majors) ? hit.majors.map(String) : [], item.majors),
+            skills: unionUniqueStrings(Array.isArray(hit.skills) ? hit.skills.map(String) : [], item.skills),
+            latest_year: Math.max(oldYear, item.year),
+            senior_count: item.year > oldYear ? oldCount + item.seniorCount : Math.max(oldCount, item.seniorCount),
+            updated_at: new Date().toISOString(),
+          }).eq('id', hit.id);
+        } else {
+          dbImported += 1;
+          toInsert.push({
+            name: item.name, role_summary: `หน่วยงานฝึกงานสาขา${item.majors[0] ?? ''}`,
+            province: item.province, work_mode: item.mode, allowance: item.allowance,
+            majors: item.majors, skills: item.skills, senior_count: item.seniorCount, latest_year: item.year,
+            description: `นำเข้าจากประวัติฝึกงานนักศึกษาคณะวิทยาศาสตร์และเทคโนโลยี (ปี ${item.year})`,
+          });
+        }
+      }
+      if (toInsert.length === 0 || !(await supabase.from('internship_organizations').insert(toInsert)).error) {
+        persistedInDb = true; imported = dbImported; merged = dbMerged;
+      }
+    }
+  } catch { persistedInDb = false; }
 
-  return { imported: newOrgs.length, persistedInDb };
+  return { imported, merged, totalUnique: uniqueRows.length, persistedInDb };
 }
 
 export async function saveCustomTier2Postings(
@@ -261,41 +248,37 @@ export async function saveCustomTier2Postings(
 ): Promise<{ saved: number; persistedInDb: boolean }> {
   if (typeof window !== 'undefined') {
     const existing = readLocalPlaces(CUSTOM_T2_STORAGE_KEY);
-    const seen = new Set(postings.map((p) => p.name.toLowerCase()));
-    const merged = [...postings, ...existing.filter((p) => !seen.has(p.name.toLowerCase()))].slice(
-      0,
-      40,
-    );
+    const seen = new Set(postings.map((p) => normalizeOrgKey(`${p.name} ${p.org ?? ''}`)));
+    const merged = [...postings, ...existing.filter((p) => !seen.has(normalizeOrgKey(`${p.name} ${p.org ?? ''}`)))].slice(0, 40);
     try {
       window.localStorage.setItem(CUSTOM_T2_STORAGE_KEY, JSON.stringify(merged));
       window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
-    } catch {
-      // Ignore storage errors.
-    }
+    } catch { /* Ignore storage errors. */ }
   }
 
   let persistedInDb = false;
   try {
-    const { error } = await supabase.from('internship_postings').insert(
-      postings.map((p) => ({
-        title: p.name,
-        organization_name: p.org ?? p.name,
-        province: p.province,
-        work_mode: p.mode,
-        allowance: p.allowance,
-        majors: p.majors,
-        skills: p.skills,
-        source_label: p.source ?? 'ประกาศตรงถึงคณะฯ',
-        deadline_label: p.deadline ?? null,
-        apply_url: p.applyUrl ?? null,
-        description: p.description,
-        active: true,
-      })),
-    );
-    if (!error) persistedInDb = true;
-  } catch {
-    persistedInDb = false;
-  }
+    const { data: dbRows } = await supabase.from('internship_postings').select('id,title,organization_name,majors,skills').eq('active', true).limit(300);
+    const dbByKey = new Map((Array.isArray(dbRows) ? dbRows : []).map((p) => [normalizeOrgKey(`${String(p.title ?? '')} ${String(p.organization_name ?? '')}`), p]));
+    const toInsert: Record<string, unknown>[] = [];
+    for (const p of postings) {
+      const hit = dbByKey.get(normalizeOrgKey(`${p.name} ${p.org ?? ''}`));
+      if (hit) {
+        await supabase.from('internship_postings').update({
+          majors: unionUniqueStrings(Array.isArray(hit.majors) ? hit.majors.map(String) : [], p.majors),
+          skills: unionUniqueStrings(Array.isArray(hit.skills) ? hit.skills.map(String) : [], p.skills),
+          deadline_label: p.deadline ?? null, description: p.description, synced_at: new Date().toISOString(),
+        }).eq('id', hit.id);
+      } else {
+        toInsert.push({
+          title: p.name, organization_name: p.org ?? p.name, province: p.province, work_mode: p.mode,
+          allowance: p.allowance, majors: p.majors, skills: p.skills, source_label: p.source ?? 'ประกาศตรงถึงคณะฯ',
+          deadline_label: p.deadline ?? null, apply_url: p.applyUrl ?? null, description: p.description, active: true,
+        });
+      }
+    }
+    if (toInsert.length === 0 || !(await supabase.from('internship_postings').insert(toInsert)).error) persistedInDb = true;
+  } catch { persistedInDb = false; }
 
   return { saved: postings.length, persistedInDb };
 }
@@ -332,7 +315,7 @@ export async function deleteInternshipPlace(place: InternshipPlace): Promise<voi
 function mergePlacesByName(list: InternshipPlace[]): InternshipPlace[] {
   const seen = new Set<string>();
   return list.filter((p) => {
-    const key = p.name.trim().toLowerCase();
+    const key = normalizeOrgKey(p.name);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;

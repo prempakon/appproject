@@ -8,6 +8,103 @@ export interface ParsedSeniorCsvRow {
   mode: string;
 }
 
+export interface MergedCsvOrg {
+  name: string;
+  province: string;
+  majors: string[];
+  year: number;
+  skills: string[];
+  allowance: string;
+  mode: string;
+  seniorCount: number;
+}
+
+export interface CsvDuplicateSummary {
+  mergedRows: MergedCsvOrg[];
+  newCount: number;
+  duplicateCount: number;
+  duplicateNames: string[];
+  collapsedFromRows: number;
+}
+
+/** Normalize Thai/English organization names so "บริษัท X จำกัด" matches "บจก. X". */
+export function normalizeOrgKey(name: string): string {
+  const stripped = name
+    .toLowerCase()
+    .trim()
+    .replace(/บริษัท|บจก\.?|หจก\.?|จำกัด|\(มหาชน\)|มหาชน|co\.?,?\s*ltd\.?|ltd\.?|inc\.?/gi, '')
+    .replace(/[\s.,()\-_/]+/g, '');
+  return stripped || name.toLowerCase().trim().replace(/\s+/g, '');
+}
+
+export function unionUniqueStrings(a: string[], b: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of [...a, ...b]) {
+    const clean = item.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function dedupeCsvRows(rows: ParsedSeniorCsvRow[]): MergedCsvOrg[] {
+  const map = new Map<string, MergedCsvOrg>();
+  for (const row of rows) {
+    const key = normalizeOrgKey(row.name);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        name: row.name.trim(),
+        province: row.province,
+        majors: unionUniqueStrings([row.major], []),
+        year: row.year,
+        skills: unionUniqueStrings(row.skills, []),
+        allowance: row.allowance,
+        mode: row.mode,
+        seniorCount: 1,
+      });
+      continue;
+    }
+    existing.majors = unionUniqueStrings(existing.majors, [row.major]);
+    existing.skills = unionUniqueStrings(existing.skills, row.skills);
+    existing.year = Math.max(existing.year, row.year);
+    existing.seniorCount += 1;
+    if (existing.allowance === 'สอบถามหน่วยงาน' && row.allowance !== 'สอบถามหน่วยงาน') {
+      existing.allowance = row.allowance;
+    }
+    if (existing.province === 'เลย' && row.province && row.province !== 'เลย') {
+      existing.province = row.province;
+    }
+  }
+  return Array.from(map.values());
+}
+
+export function analyzeCsvDuplicates(
+  rows: ParsedSeniorCsvRow[],
+  existingPlaces: { tier: number; name: string }[],
+): CsvDuplicateSummary {
+  const mergedRows = dedupeCsvRows(rows);
+  const existingKeys = new Set(
+    existingPlaces.filter((p) => p.tier === 1).map((p) => normalizeOrgKey(p.name)),
+  );
+  const duplicateNames: string[] = [];
+  let newCount = 0;
+  for (const org of mergedRows) {
+    if (existingKeys.has(normalizeOrgKey(org.name))) duplicateNames.push(org.name);
+    else newCount += 1;
+  }
+  return {
+    mergedRows,
+    newCount,
+    duplicateCount: duplicateNames.length,
+    duplicateNames,
+    collapsedFromRows: rows.length,
+  };
+}
+
 export function parseSeniorCsv(text: string): {
   rows: ParsedSeniorCsvRow[];
   error?: string;
